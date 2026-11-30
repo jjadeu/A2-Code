@@ -1,0 +1,157 @@
+:root {
+  --bg: #050505;
+  --fg: #e8e8e8;
+  --muted: #6b6b6b;
+  --faint: #2a2a2a;
+  --gutter: clamp(16px, 3.2vw, 40px);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  height: 100%;
+  background: var(--bg);
+  color: var(--fg);
+  overflow: hidden;
+  overscroll-behavior: none;
+  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-weight: 300;
+  -webkit-font-smoothing: antialiased;
+}
+
+#scene {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: grab;
+  touch-action: none;
+  outline: none;
+}
+body.grabbing #scene { cursor: grabbing; }
+
+.ui {
+  position: fixed;
+  left: 0; right: 0;
+  padding: var(--gutter);
+  pointer-events: none;
+  z-index: 2;
+}
+.ui-top {
+  top: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding-top: max(var(--gutter), env(safe-area-inset-top));
+}
+.ui-bottom {
+  bottom: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 16px;
+  padding-bottom: max(var(--gutter), env(safe-area-inset-bottom));
+}
+
+.mark {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+}
+.mark span { color: var(--muted); margin: 0 0.5em; }
+
+.state {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+#state-index { color: var(--fg); font-variant-numeric: tabular-nums; }
+.ticks { display: inline-flex; gap: 4px; }
+.ticks i {
+  display: block; width: 18px; height: 1px; background: var(--fg);
+  transition: background 0.6s ease;
+}
+.ticks i + i { background: var(--faint); }
+body.is-close .ticks i { background: var(--faint); }
+body.is-close .ticks i + i { background: var(--fg); }
+
+.ui-intro {
+  top: 50%;
+  transform: translateY(-50%);
+  max-width: 420px;
+  transition: opacity 1.1s ease, transform 1.4s cubic-bezier(0.65, 0, 0.35, 1);
+}
+.eyebrow {
+  font-size: 11px;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 18px;
+}
+h1 {
+  font-weight: 300;
+  font-size: clamp(28px, 3.6vw, 52px);
+  line-height: 1.06;
+  letter-spacing: -0.02em;
+}
+body.is-close .ui-intro { opacity: 0; transform: translate(-24px, -50%); }
+
+#hint { font-size: 12px; letter-spacing: 0.06em; color: #a0a0a0; margin-bottom: 6px; transition: opacity 0.4s; }
+body.transitioning #hint { opacity: 0.25; }
+.mono {
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  white-space: pre;
+  font-variant-numeric: tabular-nums;
+}
+.right { display: flex; align-items: center; gap: 18px; }
+
+#zoom-toggle {
+  pointer-events: auto;
+  position: relative;
+  width: 44px; height: 44px;
+  border-radius: 50%;
+  border: 1px solid #3a3a3a;
+  background: rgba(5, 5, 5, 0.6);
+  cursor: pointer;
+  transition: border-color 0.3s;
+}
+#zoom-toggle:hover, #zoom-toggle:focus-visible { border-color: var(--fg); outline: none; }
+#zoom-toggle span {
+  position: absolute; left: 50%; top: 50%;
+  width: 12px; height: 1px; background: var(--fg);
+  transform: translate(-50%, -50%);
+  transition: transform 0.5s cubic-bezier(0.65, 0, 0.35, 1);
+}
+#zoom-toggle span + span { transform: translate(-50%, -50%) rotate(90deg); }
+body.is-close #zoom-toggle span + span { transform: translate(-50%, -50%) rotate(0deg); }
+
+.fallback {
+  position: fixed; inset: 0; display: grid; place-items: center;
+  padding: 24px; text-align: center; color: var(--muted); font-size: 14px;
+}
+.webgl-msg { display: none; }
+body.no-webgl .webgl-msg { display: grid; }
+
+@media (max-width: 1100px) {
+  .ui-intro { top: auto; bottom: 96px; transform: none; }
+  body.is-close .ui-intro { transform: translateY(12px); }
+  .eyebrow { margin-bottom: 10px; }
+  h1 { font-size: 24px; }
+  h1 br { display: none; }
+}
+@media (max-width: 640px) {
+  #stats { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition-duration: 0.01ms !important; }
+}

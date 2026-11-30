@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>A2 — Network Tree</title>
+  <meta name="description" content="An interactive 3D network tree — drag to rotate, scroll to enter." />
+  <meta name="theme-color" content="#050505" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+  </script>
+</head>
+<body>
+  <canvas id="scene" aria-label="Interactive 3D tree made of glowing nodes and lines"></canvas>
+
+  <header class="ui ui-top">
+    <div class="mark">A2<span>—</span>Code</div>
+    <div class="state" aria-live="polite">
+      <span id="state-index">01</span>
+      <span class="ticks"><i></i><i></i></span>
+      <span id="state-label">Overview</span>
+    </div>
+  </header>
+
+  <div class="ui ui-intro">
+    <p class="eyebrow">Interactive sculpture</p>
+    <h1>A network <br />that grows.</h1>
+  </div>
+
+  <footer class="ui ui-bottom">
+    <div>
+      <p id="hint">Drag to rotate · Scroll up to enter</p>
+      <p id="readout" class="mono">θ 000.0°  φ 000.0°  z 1.00×</p>
+    </div>
+    <div class="right">
+      <p id="stats" class="mono"></p>
+      <button id="zoom-toggle" type="button" aria-pressed="false" aria-label="Zoom in to close-up">
+        <span></span><span></span>
+      </button>
+    </div>
+  </footer>
+
+  <noscript><p class="fallback">This experience needs JavaScript and WebGL.</p></noscript>
+  <p class="fallback webgl-msg">Your browser can't display WebGL, so the 3D tree is unavailable.</p>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
