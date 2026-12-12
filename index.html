@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>A2 — Network Tree</title>
-  <meta name="description" content="An interactive 3D network tree — drag to rotate, scroll to enter." />
+  <title>A2 — Miniature Ecosystem</title>
+  <meta name="description" content="An interactive portfolio: a miniature ecosystem reconstructed from tiny points of light." />
   <meta name="theme-color" content="#050505" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -14,39 +14,91 @@
     { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
   </script>
 </head>
-<body>
-  <canvas id="scene" aria-label="Interactive 3D tree made of glowing nodes and lines"></canvas>
+<body data-state="main">
+  <canvas id="scene" aria-label="A bonsai on slate rocks with moss, made of points of light"></canvas>
 
-  <header class="ui ui-top">
-    <div class="mark">A2<span>—</span>Code</div>
-    <div class="state" aria-live="polite">
-      <span id="state-index">01</span>
-      <span class="ticks"><i></i><i></i></span>
-      <span id="state-label">Overview</span>
-    </div>
+  <!-- global chrome -->
+  <header class="chrome top">
+    <a id="mark" class="mark" href="#">A2<span>—</span>Code</a>
+    <button id="theme-toggle" class="theme-toggle" type="button" aria-pressed="false" aria-label="Switch to light mode">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <defs>
+          <mask id="moon-mask">
+            <rect width="24" height="24" fill="#fff" />
+            <circle class="moon-bite" cx="17" cy="7" r="6.5" fill="#000" />
+          </mask>
+        </defs>
+        <circle class="core" cx="12" cy="12" r="7" mask="url(#moon-mask)" />
+        <g class="rays">
+          <line x1="12" y1="1.5" x2="12" y2="4" /><line x1="12" y1="20" x2="12" y2="22.5" />
+          <line x1="1.5" y1="12" x2="4" y2="12" /><line x1="20" y1="12" x2="22.5" y2="12" />
+          <line x1="4.6" y1="4.6" x2="6.4" y2="6.4" /><line x1="17.6" y1="17.6" x2="19.4" y2="19.4" />
+          <line x1="4.6" y1="19.4" x2="6.4" y2="17.6" /><line x1="17.6" y1="6.4" x2="19.4" y2="4.6" />
+        </g>
+      </svg>
+    </button>
   </header>
 
-  <div class="ui ui-intro">
-    <p class="eyebrow">Interactive sculpture</p>
-    <h1>A network <br />that grows.</h1>
+  <div id="section-label" class="section-label" aria-live="polite"><span class="idx"></span><span class="name"></span></div>
+
+  <div class="intro">
+    <p class="eyebrow">A miniature ecosystem</p>
+    <h1>Placeholder Name</h1>
+    <p class="sub">Hover the stone, the canopy or the moss.<br />Scroll down to enter.</p>
   </div>
 
-  <footer class="ui ui-bottom">
-    <div>
-      <p id="hint">Drag to rotate · Scroll up to enter</p>
-      <p id="readout" class="mono">θ 000.0°  φ 000.0°  z 1.00×</p>
+  <nav class="nav" aria-label="Move through the tree">
+    <button id="nav-up" class="nav-arrow up" type="button" hidden><span class="arrow">↑</span><span class="to"></span></button>
+    <button id="nav-down" class="nav-arrow down" type="button" hidden><span class="arrow">↓</span><span class="to"></span></button>
+    <button id="nav-back" class="nav-arrow back" type="button" hidden><span class="arrow">←</span><span class="to"></span></button>
+  </nav>
+
+  <div id="hover-label" class="hover-label" role="button" tabindex="-1"><span class="idx"></span><span class="name"></span></div>
+
+  <!-- STONE / about -->
+  <section class="panel panel-stone" aria-label="About me">
+    <p id="about-intro"></p>
+    <p id="about-hint" class="hint"></p>
+  </section>
+  <svg id="word-lines" class="word-lines" aria-hidden="true"></svg>
+  <div id="words" class="words"></div>
+  <div id="word-popup" class="word-popup" role="dialog" aria-live="polite">
+    <button class="popup-close" type="button" aria-label="Close">×</button>
+    <p class="popup-title mono"></p>
+    <p class="popup-text"></p>
+  </div>
+
+  <!-- MOSS / experience -->
+  <section class="panel panel-moss" aria-label="Experience">
+    <ul id="exp-list" class="exp-list"></ul>
+    <p id="exp-hint" class="hint"></p>
+  </section>
+  <div id="game" class="game">
+    <div class="game-bar"><span class="mono">Apples</span><span class="game-score mono">00</span><button class="game-exit" type="button">Leave game</button></div>
+    <p class="game-msg"></p>
+    <div class="work-cards" aria-live="polite"></div>
+    <div class="dpad" aria-label="Worm controls">
+      <button type="button" data-dir="up" aria-label="Up">↑</button>
+      <button type="button" data-dir="left" aria-label="Left">←</button>
+      <button type="button" data-dir="down" aria-label="Down">↓</button>
+      <button type="button" data-dir="right" aria-label="Right">→</button>
     </div>
-    <div class="right">
-      <p id="stats" class="mono"></p>
-      <button id="zoom-toggle" type="button" aria-pressed="false" aria-label="Zoom in to close-up">
-        <span></span><span></span>
-      </button>
-    </div>
-  </footer>
+  </div>
+
+  <!-- ORCHID / individual works -->
+  <section id="orchid-page" class="orchid-page" aria-label="Individual works">
+    <aside class="op-side">
+      <p class="mono eyebrow">Individual works</p>
+      <ol class="op-list"></ol>
+    </aside>
+    <div class="op-content" tabindex="0"></div>
+  </section>
+
+  <footer id="contact" class="contact" aria-label="Contact"></footer>
 
   <noscript><p class="fallback">This experience needs JavaScript and WebGL.</p></noscript>
-  <p class="fallback webgl-msg">Your browser can't display WebGL, so the 3D tree is unavailable.</p>
+  <p class="fallback webgl-msg">Your browser can't display WebGL, so the scenes are unavailable.</p>
 
-  <script type="module" src="js/main.js"></script>
+  <script type="module" src="js/app.js"></script>
 </body>
 </html>
