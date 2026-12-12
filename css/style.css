@@ -43,14 +43,14 @@ a { color: inherit; text-decoration: none; }
   font-size: 10px; letter-spacing: 0.08em; color: var(--muted);
 }
 
-/* WebGL canvas: the light theme is an inverted + hue-rotated render, so
-   black ↔ white flip while moss stays green and petals stay pink. */
+/* WebGL canvas: strictly black and white, so the light theme is simply the
+   inverted render (dark dots on near-white). */
 #scene {
   position: fixed; inset: 0; width: 100%; height: 100%; display: block;
   touch-action: none; outline: none;
   transition: filter var(--t) var(--ease);
 }
-:root[data-theme="light"] #scene { filter: invert(1) hue-rotate(180deg); }
+:root[data-theme="light"] #scene { filter: invert(1); }
 body.pointing #scene { cursor: pointer; }
 
 /* ---------------------------------------------------------------------------
@@ -89,6 +89,7 @@ body:not([data-state="main"]) .section-label { opacity: 1; }
   pointer-events: none; transition: opacity 0.8s var(--ease), transform 1s var(--ease);
 }
 .eyebrow { font-size: 11px; letter-spacing: 0.24em; text-transform: uppercase; color: var(--muted); margin-bottom: 10px; }
+.intro, .panel, .word, .contact, .nav-arrow, .hover-label, .section-label { text-shadow: 0 0 6px var(--bg), 0 0 12px var(--bg), 0 0 20px var(--bg); }
 .intro h1 { font-weight: 300; font-size: clamp(22px, 2.4vw, 32px); letter-spacing: -0.01em; margin-bottom: 10px; }
 .intro .sub { font-size: 12px; line-height: 1.6; color: var(--muted); }
 body:not([data-state="main"]) .intro, body.transitioning .intro { opacity: 0; transform: translateY(10px); }
@@ -141,7 +142,7 @@ body.transitioning .nav-arrow { opacity: 0; pointer-events: none; }
   opacity: 0; visibility: hidden;
   transition: opacity 0.7s var(--ease), visibility 0s linear 0.7s;
 }
-body[data-state="stone"]:not(.transitioning) :is(.panel-stone, .words, .word-lines),
+body[data-state="stone"]:not(.transitioning) :is(.panel-stone, .words, .word-lines, .word-popup),
 body[data-state="moss"]:not(.transitioning) :is(.panel-moss, .game),
 body[data-state="orchid"]:not(.transitioning) .orchid-page {
   opacity: 1; visibility: visible; transition: opacity 0.9s var(--ease) 0.1s, visibility 0s;
@@ -162,7 +163,7 @@ body[data-state="orchid"]:not(.transitioning) .orchid-page {
   cursor: grab;
 }
 .word::before { content: ''; position: absolute; left: -2px; top: 50%; width: 3px; height: 3px; border-radius: 50%; background: currentColor; translate: 0 -50%; opacity: 0.8; }
-.word:hover, .word.target, .word.holding, .word.linked { opacity: 1; text-shadow: 0 0 12px var(--line); }
+.word:hover, .word.target, .word.holding, .word.linked { opacity: 1; text-shadow: 0 0 6px var(--bg), 0 0 12px var(--bg), 0 0 18px var(--line); }
 .word.holding { cursor: grabbing; letter-spacing: 0.32em; }
 .word.nope { animation: nope 0.45s var(--ease); }
 @keyframes nope { 25% { translate: -4px 0; } 50% { translate: 3px 0; } 75% { translate: -2px 0; } }
@@ -280,7 +281,9 @@ body.no-webgl .webgl-msg { display: grid; }
   .nav-arrow.up { top: calc(var(--gutter) + 52px); }
   .nav-arrow.down { bottom: calc(var(--gutter) + 130px); }
   .nav-arrow.back { top: auto; bottom: calc(var(--gutter) + 150px); }
-  .orchid-page { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .orchid-page { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .op-project .meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  body[data-state="orchid"] .nav-arrow.back { background: var(--panel); bottom: calc(var(--gutter) + 52px); }
   .op-list { display: flex; overflow-x: auto; gap: 18px; margin: 8px 0 14px; }
   .op-list button { white-space: nowrap; }
   .op-content { padding-left: var(--gutter); }
@@ -288,6 +291,21 @@ body.no-webgl .webgl-msg { display: grid; }
   .game-msg { white-space: normal; text-align: center; width: 80vw; }
   .word { font-size: 10px; letter-spacing: 0.18em; padding: 8px; }
 }
+
+/* ---------------------------------------------------------------------------
+   Copy sits directly on the point cloud, so each text block clears a soft,
+   edgeless pocket of darkness (or light) behind itself.
+--------------------------------------------------------------------------- */
+.intro::after, .panel::after, .contact::after, .nav-arrow::after, .word::after {
+  content: ''; position: absolute; z-index: -1; inset: -34px -44px; pointer-events: none;
+  background: radial-gradient(closest-side, var(--bg) 35%, transparent); opacity: 0.86;
+}
+.word::after, .nav-arrow::after { inset: -8px -14px; opacity: 0.8; }
+.intro, .panel, .contact, .nav-arrow, .word { isolation: isolate; }
+body[data-state="orchid"] :is(.contact, .nav-arrow)::after { display: none; }
+body.playing .nav-arrow.up { opacity: 0; pointer-events: none; }
+.word { font-weight: 500; opacity: 0.95; }
+.panel .hint, .intro .sub, .intro .eyebrow { color: color-mix(in srgb, var(--fg) 62%, var(--bg)); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }

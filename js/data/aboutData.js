@@ -1,7 +1,7 @@
 // STONE — About me (dummy content).
 //
 // keywords: the floating words. `pos` is optional: [x, y, z] inside the stone
-//           landscape (x: -7..7 left/right, y: 2..8 height, z: -3..4 depth).
+//           close-up (x: -7..1 left/right, y: 1.5..5.6 height, z: 1.5..2.5 depth).
 // combos:   which two words connect, and what the popup says. Order of a/b
 //           does not matter. Any pair not listed here is "invalid".
 export const about = {
@@ -10,14 +10,14 @@ export const about = {
   hint: 'Hold a word, drag it to another word, release.',
 
   keywords: [
-    { word: 'MUSIC', pos: [-4.6, 6.2, 1.2] },
-    { word: 'ART', pos: [-0.8, 7.1, 0.4] },
-    { word: 'CULTURE', pos: [3.0, 6.8, 0.8] },
-    { word: 'BOOKS', pos: [4.8, 4.9, 1.6] },
-    { word: 'DESIGN', pos: [-4.8, 3.6, 2.6] },
-    { word: 'PHILOSOPHY', pos: [1.3, 5.2, 2.6] },
-    { word: 'OBSERVATION', pos: [-2.0, 4.4, 3.4] },
-    { word: 'PHOTOGRAPHY', pos: [3.4, 3.0, 3.4] },
+    { word: 'MUSIC', pos: [-6.0, 5.35, 1.6] },
+    { word: 'ART', pos: [-3.9, 5.5, 1.7] },
+    { word: 'CULTURE', pos: [-0.8, 4.6, 1.4] },
+    { word: 'BOOKS', pos: [0.1, 3.5, 1.6] },
+    { word: 'DESIGN', pos: [-5.9, 3.35, 2.0] },
+    { word: 'PHILOSOPHY', pos: [-2.3, 3.9, 2.1] },
+    { word: 'OBSERVATION', pos: [-3.9, 2.55, 2.3] },
+    { word: 'PHOTOGRAPHY', pos: [-0.9, 2.2, 2.2] },
   ],
 
   combos: [

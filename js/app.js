@@ -1,12 +1,9 @@
-// App shell: one renderer, one camera, five point-cloud places in one world.
-// The camera travels between places (dive in / rise up / pull out) while the
-// places cross-fade, so the sections feel like parts of one ecosystem.
+// App shell: one renderer, one camera, ONE point-cloud model.
+// Sections are viewpoints. Navigating only ever moves the camera through the
+// same landscape; the model is never swapped, hidden or rebuilt.
 import * as THREE from 'three';
-import { createMainTree } from './scenes/main-tree.js';
-import { createStone } from './scenes/stone.js';
-import { createCanopy } from './scenes/canopy.js';
-import { createMoss } from './scenes/moss.js';
-import { createOrchid } from './scenes/orchid.js';
+import { createEcosystem } from './scenes/ecosystem.js';
+import { createBackground } from './scenes/background.js';
 import { initTheme } from './ui/theme.js';
 import { createWords } from './ui/words.js';
 import { createWormGame } from './ui/worm-game.js';
@@ -35,27 +32,12 @@ try {
 }
 renderer.setClearColor(0x050505, 1);
 const world = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(42, 1, 0.05, 400);
+const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 120);
 
-const S = {
-  main: createMainTree(),
-  stone: createStone(),
-  canopy: createCanopy(),
-  moss: createMoss(),
-  orchid: createOrchid(),
-};
-// Places sit far apart in one world so cross-fades never overlap.
-const OFFSET = {
-  main: [0, 0, 0], stone: [0, -220, -120], canopy: [0, 220, -60], moss: [0, -440, 0], orchid: [300, 220, -60],
-};
-for (const [k, s] of Object.entries(S)) {
-  s.group.position.set(...OFFSET[k]);
-  s.group.visible = false;
-  s.alpha = 0;
-  s.hiTarget = new Float32Array(48);
-  world.add(s.group);
-}
-
+const eco = createEcosystem();
+const background = createBackground();
+world.add(background.group, eco.group);
+const hiTarget = new Float32Array(48);
 // ---------------------------------------------------------------------------
 // Navigation model
 // ---------------------------------------------------------------------------
@@ -74,12 +56,15 @@ const ARROWS = {
   orchid: { back: 'canopy' },
 };
 const NAMES = { main: 'Tree', stone: 'Stone', canopy: 'Canopy', moss: 'Moss', orchid: 'Orchid' };
-const VERTICAL = { canopy: 2, orchid: 2, stone: 1, moss: 0 };
 
 let state = 'main';
+let camPose = null;      // live camera pose
+let detail = 0;          // 0 overview, 1 close-up (fades the fine dots in)
+let shown = 0;           // first-load fade in
 let tr = null;           // active transition
 let lockUntil = 0;       // short quiet time after a transition
-const T = () => performance.now() / 1000;
+let skew = 0;            // debug only: lets __a2.tick() fast-forward
+const T = () => performance.now() / 1000 + skew;
 
 // ---------------------------------------------------------------------------
 // Pointer state
@@ -94,54 +79,25 @@ let wordsBusy = false;
 // Poses
 // ---------------------------------------------------------------------------
 const aspect = () => window.innerWidth / window.innerHeight;
-function poseOf(name, m = input.smooth) {
-  const p = S[name].pose(m, aspect());
-  const o = S[name].group.position;
-  return { pos: p.pos.clone().add(o), target: p.target.clone().add(o), fov: p.fov };
-}
+const poseOf = (name, m = input.smooth) => eco.poses[name](m, aspect());
 const lerpPose = (a, b, e) => ({
   pos: a.pos.clone().lerp(b.pos, e),
   target: a.target.clone().lerp(b.target, e),
   fov: a.fov + (b.fov - a.fov) * e,
 });
-const shift = (p, v) => ({ pos: p.pos.clone().add(v), target: p.target.clone().add(v), fov: p.fov });
-const toward = (p, point, k) => {
-  const pos = p.pos.clone().lerp(point, k);
-  const dir = point.clone().sub(p.pos).normalize();
-  return { pos, target: point.clone().addScaledVector(dir, 4), fov: p.fov + 8 };
-};
 
 // ---------------------------------------------------------------------------
-// Transitions
+// Transitions: one continuous camera move through the same space
 // ---------------------------------------------------------------------------
 function go(to, opts = {}) {
   if (tr || to === state || T() < lockUntil) return false;
   const from = state;
-  const a0 = poseOf(from), b1 = poseOf(to);
-  let a1, b0;
-  const mainFocus = (k) => S.main.focus[k].clone().add(S.main.group.position);
-
-  if (from === 'main') {
-    a1 = toward(a0, mainFocus(to === 'orchid' ? 'canopy' : to), 0.92);   // dive into the compartment
-    b0 = shift(b1, new THREE.Vector3(0, 0, 9));                          // arrive from "outside"
-  } else if (to === 'main') {
-    a1 = shift(a0, new THREE.Vector3(0, 0, 14));                         // pull out of the section
-    const f = mainFocus(from === 'orchid' ? 'canopy' : from);
-    b0 = toward(b1, f, 0.8);                                             // emerge from that compartment
-    b0.target = b1.target.clone();
-  } else if (to === 'orchid' || from === 'orchid') {
-    const dz = to === 'orchid' ? -10 : 10;
-    a1 = shift(a0, new THREE.Vector3(0, 0, dz));
-    b0 = shift(b1, new THREE.Vector3(0, 0, -dz));
-  } else {
-    const dy = Math.sign(VERTICAL[to] - VERTICAL[from]) * 12;         // rise / sink through the tree
-    a1 = shift(a0, new THREE.Vector3(0, dy, 0));
-    b0 = shift(b1, new THREE.Vector3(0, -dy, 0));
-  }
-
-  const dur = reduced ? 0.7 : (opts.dur || 2.0);
-  tr = { from, to, t0: T(), dur, a0, a1, b0, b1, swapped: false, opts };
-  S[to].group.visible = true;
+  const a = { pos: camPose.pos.clone(), target: camPose.target.clone(), fov: camPose.fov };
+  // longer journeys take a little longer
+  const travel = a.pos.distanceTo(poseOf(to).pos);
+  const dur = reduced ? 0.7 : (opts.dur || Math.min(3, 1.9 + travel * 0.11));
+  tr = { from, to, t0: T(), dur, a, arc: from === 'main' || to === 'main' ? 0 : travel * 0.16, arrived: false, opts };
+  if (to === 'canopy' && !eco.birdFlying) eco.resetBird();
   setHover(null);
   document.body.classList.add('transitioning');
   if (from === 'stone') words.close();
@@ -149,41 +105,25 @@ function go(to, opts = {}) {
   return true;
 }
 
-const easeIn = (x) => x * x * x;
-const easeOut = (x) => 1 - Math.pow(1 - x, 3);
+const easeInOut = (x) => x * x * x * (x * (x * 6 - 15) + 10); // smootherstep: zero speed and zero jerk at both ends
 
 function stepTransition(t) {
   const k = Math.min(1, (t - tr.t0) / tr.dur);
-  let pose;
-  if (k < 0.5) {
-    const e = easeIn(k * 2);
-    pose = lerpPose(tr.a0, tr.a1, e);
-    S[tr.from].alpha = 1 - e;
-    S[tr.to].alpha = 0;
-  } else {
-    if (!tr.swapped) {
-      tr.swapped = true;
-      setState(tr.to);
-      S[tr.from].alpha = 0;
-      S[tr.from].group.visible = false;
-      if (tr.to === 'canopy') S.canopy.resetBird();
-      if (tr.opts.bird && tr.to === 'main') S.main.launchBird(t);
-    }
-    const e = easeOut((k - 0.5) * 2);
-    tr.b1 = poseOf(tr.to); // keep following parallax target
-    pose = lerpPose(tr.b0, tr.b1, e);
-    S[tr.to].alpha = Math.min(1, e * 1.25);
-  }
+  const e = easeInOut(k);
+  const pose = lerpPose(tr.a, poseOf(tr.to), e);
+  // between two close-ups, drift back slightly so the journey stays readable
+  if (tr.arc) pose.pos.addScaledVector(pose.pos.clone().sub(pose.target).normalize(), Math.sin(Math.PI * e) * tr.arc);
+  detail = tr.d0 === undefined ? (tr.d0 = detail) : tr.d0 + ((tr.to === 'main' ? 0 : 1) - tr.d0) * e;
+  if (!tr.arrived && k >= 0.5) { tr.arrived = true; setState(tr.to); }
   if (k >= 1) {
-    S[tr.to].alpha = 1;
-    tr.opts.after?.();
+    const { after } = tr.opts;
     tr = null;
-    lockUntil = t + 0.45;
+    lockUntil = t + 0.35;
     document.body.classList.remove('transitioning');
+    after?.();
   }
   return pose;
 }
-
 // ---------------------------------------------------------------------------
 // DOM: chrome, arrows, sections
 // ---------------------------------------------------------------------------
@@ -224,6 +164,8 @@ $('#about-hint').textContent = about.hint;
 $('#exp-list').innerHTML = experience.roles.map((r) => `<li><span class="mono">${r.period}</span><span>${r.title}</span><span class="org">${r.org}</span></li>`).join('');
 $('#exp-hint').textContent = coarse ? 'Tap the worm to play.' : experience.hint;
 
+if (coarse) $('.intro .sub').innerHTML = 'Tap the stone, the canopy or the moss.<br />Swipe up to enter.';
+
 initTheme($('#theme-toggle'));
 
 const words = createWords({
@@ -231,7 +173,7 @@ const words = createWords({
   onBusy: (b) => { wordsBusy = b; },
 });
 const game = createWormGame({
-  moss: S.moss, works: experience.works, root: $('#game'),
+  moss: eco.worm, works: experience.works, root: $('#game'),
   onState: (on) => document.body.classList.toggle('playing', on),
 });
 const orchidPage = createOrchidPage({ root: $('#orchid-page'), projects });
@@ -254,12 +196,12 @@ function setHover(target) {
 function pick() {
   if (labelHover && hovered?.key === 'bird') return;
   if (tr || !input.inside || wordsBusy) return setHover(null);
-  const s = S[state];
-  if (!s.targets.length || (state === 'moss' && game.active)) return setHover(null);
+  const targets = eco.targets[state];
+  if (!targets.length || (state === 'moss' && game.active)) return setHover(null);
   ndc.set((input.client.x / window.innerWidth) * 2 - 1, -(input.client.y / window.innerHeight) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
   let best = null, bd = Infinity;
-  for (const tg of s.targets) {
+  for (const tg of targets) {
     const hits = raycaster.intersectObjects(tg.meshes, false);
     if (hits.length && hits[0].distance < bd) { bd = hits[0].distance; best = tg; }
   }
@@ -273,11 +215,10 @@ function activate(target) {
   if (state === 'canopy') {
     if (target.key === 'orchid') { pendingProject = null; return go('orchid'); }
     if (target.key === 'leaf') { pendingProject = target.project; return go('orchid'); }
-    if (target.key === 'bird' && !S.canopy.birdFlying) {
-      S.canopy.flyBird(t);
+    if (target.key === 'bird' && !eco.birdFlying) {
+      eco.flyBird(t);
       setHover(null);
-      setTimeout(() => go('main', { bird: true, after: () => cEl.classList.add('pulse') }), 900);
-      setTimeout(() => cEl.classList.remove('pulse'), 6500);
+      setTimeout(() => go('main', { after: () => { cEl.classList.add('pulse'); setTimeout(() => cEl.classList.remove('pulse'), 5200); } }), 700);
     }
   }
   if (state === 'moss' && target.key === 'worm') { setHover(null); game.start(t); }
@@ -376,14 +317,12 @@ function resize() {
 window.addEventListener('resize', resize);
 resize();
 
+camPose = poseOf('main');
 setState('main');
-S.main.alpha = 1;
-S.main.group.visible = true;
-let camPose = poseOf('main');
 let last = T();
 const proj = new THREE.Vector3();
 
-function frame() {
+function step() {
   const t = T();
   const dt = Math.min(0.05, t - last);
   last = t;
@@ -405,45 +344,46 @@ function frame() {
 
   if (!tr && input.inside && (t - input.lastMove < 0.1 || !hovered)) pick();
 
-  // hover highlight targets
-  for (const [k, s] of Object.entries(S)) {
-    s.hiTarget.fill(0);
-    if (k === state && hovered) for (const o of hovered.oids) s.hiTarget[o] = 1;
+  // highlight the hovered region, quiet the rest
+  eco.focus(tr ? tr.to : state, game.active, hiTarget);
+  if (hovered) {
+    if (state === 'main') hiTarget.fill(-0.3);
+    for (const o of hovered.oids) hiTarget[o] = 1;
   }
+  shown = Math.min(1, shown + dt / (reduced ? 0.2 : 1.6));
 
-  const bufH = renderer.domElement.height;
-  const scale = (bufH / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)))) * 0.021;
-  for (const [k, s] of Object.entries(S)) {
-    if (!s.group.visible) continue;
-    const u = s.mats.uniforms;
-    u.uTime.value = t;
-    u.uAlpha.value = s.alpha;
-    u.uScale.value = scale;
-    u.uSway.value = reduced ? 0.15 : 1;
-    const camDist = camera.position.distanceTo(s.group.position);
-    u.uFogNear.value = s.fog[0];
-    u.uFogFar.value = s.fog[1] + Math.max(0, camDist - 20) * 0.5;
-    const hi = u.uHi.value;
-    for (let i = 0; i < hi.length; i++) hi[i] += (s.hiTarget[i] - hi[i]) * (1 - Math.exp(-dt * 7));
-    s.update(t, dt, input);
-  }
+  const px = renderer.domElement.height * 0.004;
+  const camDist = camera.position.distanceTo(camPose.target);
+  const u = eco.mats.uniforms;
+  u.uTime.value = t;
+  u.uAlpha.value = shown * shown;
+  u.uPx.value = px;
+  u.uDetail.value = detail;
+  u.uSway.value = reduced ? 0.15 : 1;
+  u.uFogNear.value = camDist - 0.5;
+  u.uFogFar.value = camDist + 6.5;
+  for (let i = 0; i < hiTarget.length; i++) u.uHi.value[i] += (hiTarget[i] - u.uHi.value[i]) * (1 - Math.exp(-dt * 5));
+  const ub = background.mats.uniforms;
+  ub.uTime.value = t; ub.uPx.value = px; ub.uFogNear.value = 24; ub.uFogFar.value = 60;
+  eco.update(t, dt, input, tr ? tr.to : state);
   game.update(t, dt);
-
   if (state === 'stone' && !tr) {
     words.update(t, (v) => {
-      proj.copy(v).add(S.stone.group.position).project(camera);
+      proj.copy(v).project(camera);
       return { x: (proj.x * 0.5 + 0.5) * window.innerWidth, y: (-proj.y * 0.5 + 0.5) * window.innerHeight, z: proj.z };
     }, reduced, Math.min(1, Math.max(0.5, aspect() / 1.2)));
   }
   if (hovered?.anchor && state === 'canopy') {
-    proj.copy(hovered.anchor).add(S.canopy.group.position).project(camera);
+    proj.copy(hovered.anchor).project(camera);
     elLabel.style.transform = `translate(${(proj.x * 0.5 + 0.5) * window.innerWidth}px, ${(-proj.y * 0.5 + 0.5) * window.innerHeight}px) translate(-50%, -100%)`;
   }
 
   renderer.render(world, camera);
-  requestAnimationFrame(frame);
 }
+function frame() { step(); requestAnimationFrame(frame); }
 requestAnimationFrame(frame);
 
 // expose a tiny debug handle
-window.__a2 = { go, S, game, get state() { return state; } };
+window.__a2 = {
+  tick(sec) { for (let i = 0; i < sec * 60; i++) { skew += 1 / 60; step(); } },
+  go, eco, background, game, camera, get state() { return state; }, get moving() { return !!tr; } };

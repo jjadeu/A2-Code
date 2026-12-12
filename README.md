@@ -1,18 +1,20 @@
 # A2-Code — Miniature Ecosystem
 
-An interactive portfolio: a bonsai landscape reconstructed entirely from points of light
-(Three.js `Points` + thin `LineSegments`, custom shaders, no meshes are ever drawn).
+An interactive portfolio: one bonsai landscape (rock, tree, moss) reconstructed from sparse
+white points in a black void (Three.js `Points` + a few hair-thin `LineSegments`).
+
+Rock, trunk, branches, foliage and moss are a **single 3D model**. Sections are not separate
+scenes: navigating only moves the camera to another region of the same object.
 
 ## Places
 
-| Place | What it is | How you get there |
+| Place | Region of the model | What happens there |
 | --- | --- | --- |
-| **Tree** (main) | Bonsai on slate slabs with a moss mound. Tilts toward the pointer. Hover stone / canopy / moss to light them. | Start screen. `A2 — Code` mark or `←` returns here. |
-| **01 Stone — About me** | Karst spires, slate path, moss cushions. Floating keywords: hold one, drag to another, release. | Scroll down on the tree, or click the stone. |
-| **02 Canopy — My work** | Mossy branch, glowing project leaves, ladybug, orchid, a distant bird (hover → CONTACT). | Click the canopy, or `↑` from Stone. |
-| **02.1 Orchid — Individual works** | Two-column works page over swaying dot orchids. | Click the orchid or a glowing leaf in the canopy. |
-| **03 Moss — Experience** | Moss field and a worm. Click the worm to play; each apple reveals a work card for 10 s. | Click the moss, or `↓` from Stone. |
-
+| **Tree** (main) | Overview. Leans toward the pointer; hover lights up stone / canopy / moss. | Click a region, or scroll down. |
+| **01 Stone: About me** | The rock masses on the left. | Floating keywords: hold one, drag to another, release. |
+| **02 Canopy: My work** | Foliage and branches. | Eight project leaves, the orchid, a ladybug, a bird (hover for CONTACT). |
+| **02.1 Orchid: Individual works** | Close-up of the orchid on the trunk. | Two-column works page. |
+| **03 Moss: Experience** | The moss clearing at the foot of the tree. | Click the worm to play; each apple reveals a work card for 10 s. |
 Keys: `↑` `↓` `←` move between places, `Esc` goes back, arrow keys steer the worm.
 The moon / sun button (top right) switches the whole site between dark and light.
 
@@ -28,11 +30,14 @@ All dummy content lives in `js/data/`:
 ## Code map
 
 ```
-js/app.js            renderer, camera travel between places, hover/click, navigation, input
-js/core/cloud.js     point/line shader + builder (per-object highlight, sway, depth fog)
-js/core/shapes.js    point samplers: rock, tube (branch), pad (foliage), moss, leaf, orchid...
-js/scenes/*.js       main-tree, stone, canopy, moss, orchid, bird
-js/ui/*.js           theme toggle, word connections, worm game, orchid page
+js/app.js                 renderer, camera travel, hover/click, navigation, input
+js/core/cloud.js          monochrome point/line shader, builder, invisible occluder shells
+js/core/shapes.js         samplers (Poisson-spaced): rock, limb, foliage, moss, leaf, orchid
+js/scenes/ecosystem.js    THE model, its composition, and every camera viewpoint (`poses`)
+js/scenes/background.js   dim dust and constellation behind the model
+js/scenes/moss.js         worm, apples, burst (the game world inside the clearing)
+js/scenes/bird.js         the contact bird
+js/ui/*.js                theme toggle, word connections, worm game, orchid page
 ```
 
 No build step. Serve the folder with any static server, or GitHub Pages (main / root).

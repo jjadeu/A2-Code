@@ -29,11 +29,9 @@ export function makeRand(seed = 1) {
   return f;
 }
 
-function hash3(x, y, z) {
-  let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(z, 1442695041);
+function mixBits(h) {
   h = Math.imul(h ^ (h >>> 13), 1274126177);
-  h ^= h >>> 16;
-  return (h >>> 0) / 4294967296;
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 const smooth = (t) => t * t * (3 - 2 * t);
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -42,14 +40,16 @@ const lerp = (a, b, t) => a + (b - a) * t;
 export function noise3(x, y, z) {
   const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
   const xf = smooth(x - xi), yf = smooth(y - yi), zf = smooth(z - zi);
-  const c = (dx, dy, dz) => hash3(xi + dx, yi + dy, zi + dz);
-  return lerp(
-    lerp(lerp(c(0, 0, 0), c(1, 0, 0), xf), lerp(c(0, 1, 0), c(1, 1, 0), xf), yf),
-    lerp(lerp(c(0, 0, 1), c(1, 0, 1), xf), lerp(c(0, 1, 1), c(1, 1, 1), xf), yf),
-    zf,
-  );
+  // hash of the 8 surrounding lattice points (per-axis products computed once)
+  const x0 = Math.imul(xi, 374761393), x1 = Math.imul(xi + 1, 374761393);
+  const y0 = Math.imul(yi, 668265263), y1 = Math.imul(yi + 1, 668265263);
+  const z0 = Math.imul(zi, 1442695041), z1 = Math.imul(zi + 1, 1442695041);
+  const a = mixBits(x0 ^ y0 ^ z0), b = mixBits(x1 ^ y0 ^ z0), c = mixBits(x0 ^ y1 ^ z0), d = mixBits(x1 ^ y1 ^ z0);
+  const e = mixBits(x0 ^ y0 ^ z1), f = mixBits(x1 ^ y0 ^ z1), g = mixBits(x0 ^ y1 ^ z1), h = mixBits(x1 ^ y1 ^ z1);
+  const p = a + (b - a) * xf, q = c + (d - c) * xf, r = e + (f - e) * xf, s = g + (h - g) * xf;
+  const u = p + (q - p) * yf, v = r + (s - r) * yf;
+  return u + (v - u) * zf;
 }
-
 /** Fractal noise in roughly [0,1]. */
 export function fbm(x, y, z, oct = 3) {
   let s = 0, a = 0.5, f = 1, n = 0;

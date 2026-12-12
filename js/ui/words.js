@@ -103,11 +103,16 @@ export function createWords({ layer, svg, popup, about, onBusy }) {
       for (const w of words) {
         const a = reduced ? 0 : 1;
         w.p.set(
-          w.base.x * squeeze + Math.sin(t * 0.37 + w.i * 1.7) * 0.28 * a,
+          -3.4 + (w.base.x + 3.4) * squeeze + // squeeze towards the middle of the rock
+             Math.sin(t * 0.37 + w.i * 1.7) * 0.28 * a,
           w.base.y + Math.sin(t * 0.52 + w.i * 2.3) * 0.34 * a,
           w.base.z + Math.cos(t * 0.31 + w.i) * 0.22 * a,
         );
         const s = project(v.copy(w.p));
+        // whatever the screen shape, a word never leaves the viewport
+        const mx = Math.min(96, window.innerWidth * 0.17);
+        s.x = Math.min(window.innerWidth - mx, Math.max(mx, s.x));
+        s.y = Math.min(window.innerHeight - 110, Math.max(96, s.y));
         w.sx = s.x; w.sy = s.y;
         const depth = Math.max(0.65, Math.min(1.15, 1.2 - (s.z - 0.92) * 6));
         w.el.style.transform = `translate(${s.x}px, ${s.y}px) translate(-50%, -50%) scale(${depth.toFixed(3)})`;
