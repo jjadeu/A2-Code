@@ -11,6 +11,7 @@ export function createMossBoard(canvas) {
   let W = 0, H = 0, dpr = 1, theme = null, locked = false;
   const grid = { cols: 20, rows: 12, cell: 30, x: 0, y: 0 };
   const bursts = [], air = [];
+  let knots = [], at0 = 0; // knots: the moss vertices, { x, y, to: [neighbours], on }
 
   const light = () => document.documentElement.dataset.theme === 'light';
   const ink = (a) => `rgba(${light() ? '17,17,17' : '255,255,255'},${a})`;
@@ -44,7 +45,7 @@ export function createMossBoard(canvas) {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, W, H);
     // free dots, unconnected, each with its own slow course
-    air.length = 0;
+    air.length = 0; knots = [];
     const n = Math.round((W * H) / 6500);
     for (let i = 0; i < n; i++) { const d = r() ** 2, a = r() * TAU; air.push([r() * W, r() * H, Math.cos(a) * (1 + 4 * d), Math.sin(a) * (1 + 4 * d), 0.5 + 0.9 * d, 0.1 + 0.28 * d]); }
     // board corners
@@ -54,22 +55,37 @@ export function createMossBoard(canvas) {
       path(g, [[cx + l * sx, cy], [cx, cy], [cx, cy + l * sy]]); g.stroke();
       dot(g, cx, cy, 1.5);
     }
-    // moss along the bottom edge: flat mounds and a few sprouting stems
+    // moss along the bottom edge: flat mounds
     for (let mx = -30; mx < W + 40;) {
       const w = r.range(50, 130), h = r.range(16, 44), rim = [], k = r.int(6, 8), cx = mx + w / 2;
       for (let i = 0; i <= k; i++) { const a = Math.PI * (1 - i / k); rim.push([cx + Math.cos(a) * w / 2 + r.gauss(), H + 2 - Math.sin(a) * h * r.range(0.88, 1.08)]); }
       const core = [[cx - w * 0.16, H - h * 0.4], [cx + w * 0.18, H - h * 0.36]];
-      g.strokeStyle = ink(0.3); path(g, rim); g.stroke();
+      const K = new Map([...rim, ...core].map((p) => [p, { x: p[0], y: p[1], to: [], on: 0 }])), thread = (p, q) => { K.get(p).to.push(q); K.get(q).to.push(p); };
+      knots.push(...K.values());
+      rim.forEach((p, i) => { if (i) thread(rim[i - 1], p); thread(p, core[i > k / 2 ? 1 : 0]); });
+      thread(core[0], core[1]);
+      g.strokeStyle = ink(0.26); path(g, rim); g.stroke();
       g.strokeStyle = ink(0.12);
       rim.forEach((p, i) => { path(g, [p, core[i > k / 2 ? 1 : 0]]); g.stroke(); });
       path(g, core); g.stroke();
       for (const p of [...rim, ...core]) { g.fillStyle = ink(0.5); dot(g, p[0], p[1], 1.1); }
-      for (let i = 1; i < k; i++) if (r() < 0.45) {
-        const p = rim[i], tip = [p[0] + r.gauss() * 4, p[1] - r.range(9, 22)];
-        g.strokeStyle = ink(0.26); path(g, [p, tip]); g.stroke();
-        g.fillStyle = ink(0.7); dot(g, tip[0], tip[1], 1.4);
-      }
       mx += w * r.range(0.55, 0.95);
+    }
+  }
+
+  // ---- hover: the one dot under the pointer, with the lines that meet in it -----
+  function drawLight(t, at) {
+    const dt = Math.min(0.05, Math.max(0, t - at0)), g = ctx; at0 = t;
+    for (const [x0, y0, vx, vy, s, a] of air) { g.fillStyle = ink(a); dot(g, (((x0 + vx * t) % W) + W) % W, (((y0 + vy * t) % H) + H) % H, s); }
+    let best = null, bd = 40;
+    if (at) for (const k of knots) { const d = Math.hypot(k.x - at[0], k.y - at[1]); if (d < bd) { bd = d; best = k; } }
+    g.lineWidth = 1;
+    for (const k of knots) {
+      k.on += ((k === best ? 1 : 0) - k.on) * (1 - Math.exp(-dt * (k === best ? 14 : 6)));
+      if (k.on < 0.01) continue;
+      g.strokeStyle = ink(0.9 * k.on); g.fillStyle = ink(k.on);
+      for (const q of k.to) { g.beginPath(); g.moveTo(k.x, k.y); g.lineTo(q[0], q[1]); g.stroke(); }
+      dot(g, k.x, k.y, 1.1 + 1.5 * k.on);
     }
   }
 
@@ -113,9 +129,10 @@ export function createMossBoard(canvas) {
     const a = over ? 0.45 : 1, hd = S[0], f = (q, s) => [hd.p[0] + hd.dx * c * q - hd.dy * c * s, hd.p[1] + hd.dy * c * q + hd.dx * c * s];
     const head = [f(0.5, 0), f(0.3, 0.24), f(-0.06, 0.34), L.length ? R[0] : f(-0.3, 0.2), L.length ? L[0] : f(-0.3, -0.2), f(-0.06, -0.34), f(0.3, -0.24)];
     // an opaque body keeps the drawing legible in front of any project image
-    g.fillStyle = paper(0.9);
-    path(g, [...L, ...R.slice().reverse()], true); g.fill();
-    path(g, head, true); g.fill();
+    // and a rim of the same paper cuts it out of the picture
+    g.fillStyle = paper(0.94); g.strokeStyle = paper(0.94); g.lineWidth = 7;
+    path(g, [...L, ...R.slice().reverse()], true); g.stroke(); g.fill();
+    path(g, head, true); g.stroke(); g.fill();
     g.lineWidth = 0.8; g.strokeStyle = ink(0.4 * a);
     for (let i = 0; i < L.length - 1; i++) { path(g, i % 2 ? [L[i], R[i + 1]] : [R[i], L[i + 1]]); g.stroke(); }
     g.lineWidth = 1.2; g.strokeStyle = ink(0.9 * a);
@@ -142,7 +159,7 @@ export function createMossBoard(canvas) {
     const g = ctx, age = Math.min(1, Math.max(0, (t - t0) / 0.4)), [x, y] = px(cell);
     const s = grid.cell * (age * (2 - age)) * (1 + Math.sin(t * 3) * 0.035);
     const P = APPLE.map(([a, b]) => [x + a * s, y + b * s]), core = [x, y + 0.04 * s];
-    g.fillStyle = paper(0.9); path(g, P, true); g.fill();
+    g.fillStyle = paper(0.94); g.strokeStyle = paper(0.94); g.lineWidth = 7; path(g, P, true); g.stroke(); g.fill();
     g.lineWidth = 0.8; g.strokeStyle = ink(0.4);
     P.forEach((p, i) => { if (i !== 1 && i !== 8) { path(g, [p, core]); g.stroke(); } });
     g.lineWidth = 1.2; g.strokeStyle = ink(0.95); path(g, P, true); g.stroke();
@@ -170,18 +187,19 @@ export function createMossBoard(canvas) {
     lock(on) { locked = on; if (!on) resize(); },
     burst(cell, t) { bursts.push({ cell, t }); },
     clear() { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height); },
-    draw(t, { body, prev, alpha, apple, appleT, idle, over }) {
+    draw(t, { pointer, running, body, prev, alpha, apple, appleT, idle, over }) {
       if (theme !== document.documentElement.dataset.theme) drawStill();
       const g = ctx;
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.clearRect(0, 0, canvas.width, canvas.height);
       g.drawImage(still, 0, 0);
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      for (const [x, y, vx, vy, s, a] of air) { g.fillStyle = ink(a); dot(g, (((x + vx * t) % W) + W) % W, (((y + vy * t) % H) + H) % H, s); }
+      const S = snakePoints(body, prev, alpha, t, idle);
+      drawLight(t, pointer && !running ? [pointer.x, pointer.y] : null);
       g.lineJoin = g.lineCap = 'round';
       if (apple) drawApple(apple, t, appleT);
       drawBursts(t);
-      const bw = grid.cols * grid.cell, bh = grid.rows * grid.cell, S = snakePoints(body, prev, alpha, t, idle);
+      const bw = grid.cols * grid.cell, bh = grid.rows * grid.cell;
       // leaving through one edge means entering through the opposite one: draw the
       // snake once per side it touches, clipped to the board
       const xs = S.map((s) => s.p[0]), ys = S.map((s) => s.p[1]), m = grid.cell * 0.8;

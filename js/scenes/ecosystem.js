@@ -1,29 +1,28 @@
 // THE model. One miniature landscape (rock, bonsai, moss) in one coordinate
 // system. Every section of the site is a camera position in front of this
-// single object; nothing here is ever swapped out.
+// object. The canopy section lies behind it, through the crown (see grove.js).
 //
 // The composition is traced from the bonsai reference. Coordinates below are
 // reference pixels (x → right, y → down) plus a depth; X()/Y() turn them into
 // world units, so the silhouette can be compared with the photograph.
 import * as THREE from 'three';
-import { Form, Shell, makeMaterials, proxy, SPHERE } from '../core/form.js';
-import { rock, ball, mossGround, mossCushion, limb, twig, foliage, blade, orchidFlower } from '../core/shapes.js';
+import { Form, Shell, makeMaterials, nodeUnder, presence } from '../core/form.js';
+import { rock, crown, mossGround, limb } from '../core/shapes.js';
 import { makeRand, fbm, smoothstep, clamp } from '../core/rand.js';
-import { makeBird } from './bird.js';
+import { createGrove, GROVE_AT } from './grove.js';
 import { projects } from '../data/projects.js';
 
 const X = (px) => (px - 400) * 0.0125;
 const Y = (py) => (750 - py) * 0.01;
-const V = (p) => [X(p[0]), Y(p[1]), p[2] || 0];
 const path = (list) => list.map(([px, py, z, rad]) => [X(px), Y(py), z, rad]);
 
-export const OID = { STONE: 1, CANOPY: 2, MOSS: 3, TRUNK: 4, BIRD: 5, LADY: 8, ORCHID: 9, GROUND: 11, LEAF0: 20 };
+export const OID = { STONE: 1, CANOPY: 2, MOSS: 3, TRUNK: 4, BIRD: 5, BRANCH: 6, FAR: 7, NEAR: 8, GROUND: 11, PROJECT0: 20 };
 
 export function createEcosystem() {
-  const mats = makeMaterials();
+  const mats = makeMaterials(), groveMats = makeMaterials(mats.uniforms), birdMats = makeMaterials(mats.uniforms);
   const r = makeRand(20261213);
   const c = new Form();
-  const shells = { stone: new Shell(), wood: new Shell(), canopy: new Shell(), moss: new Shell(), small: new Shell() };
+  const shells = { stone: new Shell(), wood: new Shell(), canopy: new Shell(), moss: new Shell() };
 
   // =========================================================================
   // ROCK: overlapping slate masses filling the whole left side
@@ -53,32 +52,20 @@ export function createEcosystem() {
     z: -0.2, depth: 0.95, bevel: 1, seed: 4, gap: 0.4, round: 1, str: 1, oid: OID.MOSS,
   });
   const ground = (x, z) => 0.03 + 0.55 * fbm(x * 0.42, z * 0.42, 5.1, 3) * smoothstep(-0.2, 2.6, Math.hypot((x - 2.4) * 0.5, z - 2)) + smoothstep(0.6, -4.2, z) * 0.85;
-  const floor = mossGround(c, shells.moss, r, {
+  mossGround(c, shells.moss, r, {
     x0: -9, x1: 11, z0: -4.4, z1: 5, height: ground, oid: OID.GROUND,
     fade: (x, z) => smoothstep(11, 6.5, x) * smoothstep(-9.2, -7, x) * (z > 0 ? smoothstep(5.2, 2.4, z) : smoothstep(-4.6, -2, z)),
   });
-  // moss cushions gather against the boulder and the rocks, so stone, tree and
+  // low mounds gather against the boulder and the rocks, so stone, tree and
   // ground are one continuous mass
-  for (let i = 0, n = 0; n < 34 && i < 900; i++) {
-    const x = r.range(-2.6, 8.2), z = r.range(-1.8, 3.6), s = r.range(0.28, 0.66) * (z > 2.6 ? 0.7 : 1);
-    if (r() > 1.1 - Math.hypot((x - 1.8) / 6.4, (z - 0.6) / 3.6)) continue;
-    mossCushion(c, shells.moss, r, { c: [x, floor.at(x, z) - 0.04, z], rad: [s, s * r.range(0.6, 0.9), s * r.range(0.8, 1.1)], oid: OID.MOSS });
-    n++;
-  }
-  // silvery creeping cushions that spill off the boulder, down to the ground
-  for (const [px, py, z, rx, ry] of [[418, 668, 0.35, 16, 14], [436, 690, 0.5, 20, 16], [424, 716, 0.6, 22, 16], [462, 712, 0.4, 20, 15], [486, 736, 0.45, 20, 12], [452, 738, 0.7, 24, 14], [520, 742, 0.6, 18, 10], [412, 640, 0.25, 12, 12], [398, 742, 0.95, 24, 14]]) {
-    foliage(c, shells.moss, r, { c: V([px, py, z]), rad: [rx * 0.0125, ry * 0.0105, rx * 0.011], oid: OID.MOSS });
+  for (const [x, z, rx, ry] of [[-1.5, 2.1, 0.85, 0.42], [0.2, 2.5, 0.7, 0.34], [1.9, 2.2, 1.0, 0.5], [3.5, 1.5, 0.85, 0.46], [5.1, 0.7, 1.05, 0.55], [6.9, 1.5, 0.9, 0.42], [4.6, 2.9, 0.7, 0.3], [3.3, -0.9, 1.1, 0.62], [7.6, -0.6, 1.0, 0.5]]) {
+    crown(c, shells.moss, r, { c: [x, ground(x, z) + 0.08, z], rx, ry, gap: 0.34, oid: OID.MOSS });
   }
 
   // =========================================================================
   // WOOD: twisted multi-strand trunk, roots, three orders of branches
   // =========================================================================
-  const skeleton = []; // points the twigs can grow from: [x, y, z]
-  const wood = (list, o = {}) => {
-    const L = limb(c, shells.wood, r, path(list), { oid: OID.TRUNK, ...o });
-    if (!o.dead) for (let i = 0; i < L.C.length; i += 2) skeleton.push(L.C[i].toArray());
-    return L;
-  };
+  const wood = (list, o = {}) => limb(c, shells.wood, r, path(list), { oid: OID.TRUNK, ...o });
   // trunk: three strands that wind around each other
   wood([[252, 486, 0.3, 0.34], [256, 440, 0.35, 0.36], [276, 396, 0.4, 0.31], [300, 352, 0.32, 0.27], [342, 318, 0.2, 0.25], [366, 282, 0.08, 0.21], [346, 246, 0, 0.18], [322, 214, 0.05, 0.14], [336, 178, 0.05, 0.1], [352, 140, 0, 0.05]], { lobes: 3, twist: 3.4, wander: 0.9 });
   wood([[318, 470, 0.3, 0.2], [282, 428, 0.12, 0.22], [258, 384, 0.18, 0.19], [288, 346, 0.5, 0.18], [326, 332, 0.5, 0.16], [352, 298, 0.42, 0.14], [388, 272, 0.3, 0.11], [408, 238, 0.2, 0.08], [432, 190, 0.1, 0.055], [436, 142, 0.05, 0.03]], { lobes: 2, twist: 5, wander: 1 });
@@ -94,15 +81,8 @@ export function createEcosystem() {
   wood([[226, 430, 0.5, 0.15], [264, 440, 0.6, 0.2], [312, 440, 0.55, 0.2], [352, 424, 0.48, 0.18], [384, 428, 0.4, 0.17], [396, 462, 0.4, 0.155], [432, 475, 0.38, 0.14], [470, 478, 0.32, 0.125], [506, 494, 0.28, 0.1], [542, 511, 0.28, 0.08], [586, 488, 0.2, 0.06], [632, 485, 0.14, 0.05], [692, 500, 0.12, 0.042], [750, 532, 0.06, 0.036], [802, 580, 0.04, 0.032], [862, 612, 0.04, 0.026], [922, 632, 0, 0.016]], { lobes: 2, twist: 3.6, wander: 0.9 });
   for (const b of [
     [[556, 506, 0.28, 0.06], [616, 520, 0.36, 0.05], [646, 562, 0.4, 0.042], [692, 590, 0.4, 0.036], [742, 602, 0.32, 0.03], [772, 628, 0.28, 0.024], [756, 656, 0.26, 0.014]],
-    [[690, 502, 0.14, 0.04], [736, 548, 0.24, 0.034], [792, 572, 0.26, 0.028], [834, 604, 0.22, 0.016]],
-    [[646, 562, 0.4, 0.036], [664, 598, 0.36, 0.026], [640, 618, 0.34, 0.014]],
-    [[632, 486, 0.14, 0.036], [676, 474, 0.02, 0.026], [726, 482, -0.08, 0.016]],
-    [[750, 532, 0.06, 0.03], [790, 518, -0.06, 0.024], [836, 530, -0.1, 0.014]],
-    [[802, 580, 0.04, 0.026], [846, 568, 0.12, 0.02], [888, 580, 0.1, 0.012]],
-    [[396, 462, 0.4, 0.09], [420, 500, 0.5, 0.06], [446, 512, 0.5, 0.025]],
     // crown: secondary limbs
     [[326, 252, 0.05, 0.09], [272, 236, 0.15, 0.07], [216, 250, 0.2, 0.055], [170, 276, 0.25, 0.045], [110, 270, 0.25, 0.034], [68, 260, 0.25, 0.018]],
-    [[218, 250, 0.2, 0.045], [182, 284, 0.35, 0.034], [130, 293, 0.4, 0.018]],
     [[326, 216, 0.05, 0.08], [286, 186, 0.1, 0.06], [240, 166, 0.05, 0.045], [198, 190, 0.1, 0.024]],
     [[350, 142, 0, 0.05], [390, 116, 0.05, 0.036], [432, 108, 0, 0.018]],
     [[336, 180, 0.05, 0.06], [300, 146, 0, 0.042], [274, 124, -0.05, 0.02]],
@@ -113,96 +93,18 @@ export function createEcosystem() {
     [[352, 240, 0, 0.08], [384, 206, 0.5, 0.055], [420, 196, 0.75, 0.035], [456, 214, 0.85, 0.018]],
     [[352, 240, -0.1, 0.07], [390, 200, -0.6, 0.045], [430, 160, -0.8, 0.02]],
   ]) wood(b, { wander: 1.1, twist: 4 });
-  const ladyLimb = wood([[368, 290, 0.42, 0.11], [402, 294, 0.52, 0.1], [418, 326, 0.58, 0.09], [446, 350, 0.58, 0.08], [480, 365, 0.52, 0.06]], { wander: 0.7 });
-
-  // deadwood (jin): bleached, crooked, the brightest strokes in the model
-  for (const j of [
-    [[250, 412, 0.66, 0.05], [218, 386, 0.8, 0.045], [192, 364, 0.84, 0.038], [162, 367, 0.84, 0.018]],
-    [[202, 372, 0.84, 0.03], [186, 354, 0.9, 0.014]],
-    [[312, 314, 0.6, 0.05], [286, 296, 0.68, 0.045], [254, 292, 0.7, 0.036], [220, 283, 0.7, 0.016]],
-    [[288, 297, 0.68, 0.034], [282, 270, 0.72, 0.026], [260, 266, 0.74, 0.012]],
-    [[326, 284, 0.4, 0.04], [304, 262, 0.55, 0.034], [326, 250, 0.6, 0.03], [356, 268, 0.58, 0.014]],
-    [[404, 296, 0.68, 0.045], [410, 326, 0.74, 0.042], [396, 354, 0.74, 0.036], [354, 362, 0.72, 0.028], [344, 346, 0.7, 0.012]],
-    [[384, 426, 0.6, 0.045], [392, 400, 0.66, 0.036], [426, 410, 0.66, 0.016]],
-    [[396, 403, 0.66, 0.028], [414, 391, 0.68, 0.012]],
-    [[524, 502, 0.36, 0.036], [512, 478, 0.4, 0.03], [530, 462, 0.43, 0.022], [541, 440, 0.42, 0.01]],
-    [[514, 480, 0.4, 0.026], [496, 466, 0.44, 0.02], [488, 452, 0.46, 0.01]],
-    [[486, 486, 0.4, 0.034], [482, 506, 0.46, 0.024], [496, 524, 0.48, 0.01]],
-    [[548, 512, 0.34, 0.03], [556, 536, 0.44, 0.024], [546, 556, 0.46, 0.018], [552, 576, 0.46, 0.008]],
-    [[600, 505, 0.3, 0.026], [588, 478, 0.34, 0.012]],
-    [[536, 182, 0.1, 0.034], [584, 192, 0.16, 0.028], [612, 186, 0.18, 0.022], [648, 197, 0.18, 0.01]],
-    [[300, 440, 0.82, 0.035], [326, 452, 0.84, 0.03], [352, 462, 0.76, 0.012]],
-  ]) wood(j, { dead: true, wander: 1.3 });
 
   // =========================================================================
-  // FOLIAGE: ~55 separate pruned clusters, each carried by its own twigs
+  // CROWN: a few broad pruned masses, cut like the rocks, each resting on wood
   // =========================================================================
-  const clusters = [ // [px, py, depth, half-width px, half-height px]
-    // left arm of the crown
-    [40, 292, 0.3, 24, 17], [78, 284, 0.36, 26, 19], [64, 240, 0.2, 26, 21], [104, 226, 0.1, 30, 23], [118, 300, 0.42, 24, 16], [152, 288, 0.42, 28, 19], [148, 246, 0.15, 24, 18], [176, 198, 0.1, 34, 24], [212, 162, 0, 36, 25], [208, 214, 0.5, 27, 19], [186, 246, 0.35, 22, 16], [240, 246, 0.62, 28, 20], [256, 200, 0.45, 32, 23],
-    // top
-    [274, 128, -0.1, 28, 21], [282, 164, 0.32, 33, 23], [330, 108, -0.1, 30, 20], [326, 148, 0.42, 34, 23], [334, 196, 0.72, 35, 22], [378, 128, 0.2, 32, 23], [386, 172, 0.6, 34, 23], [430, 108, 0, 31, 21], [436, 154, 0.42, 32, 22], [392, 218, 0.9, 27, 17], [438, 204, 0.64, 32, 21], [396, 252, 0.6, 24, 17], [300, 236, 0.85, 26, 17], [462, 128, -0.2, 22, 17],
-    // right arm
-    [482, 180, 0.12, 28, 20], [490, 222, 0.5, 35, 21], [528, 170, 0.02, 24, 21], [530, 236, 0.22, 33, 19], [574, 256, 0.12, 31, 19], [610, 268, 0.04, 20, 16], [454, 288, 0.5, 25, 16], [492, 292, 0.32, 29, 17], [534, 314, 0.24, 28, 19], [568, 322, 0.2, 14, 11], [606, 344, 0.14, 29, 24],
+  for (const [px, py, z, rx, ry] of [ // [px, py, depth, half-width px, half-height px]
+    // left arm, top, right arm
+    [84, 268, 0.2, 74, 42], [182, 218, 0.15, 74, 46], [218, 262, 0.62, 56, 30],
+    [298, 148, 0.05, 78, 50], [400, 128, 0.05, 74, 46], [344, 190, 0.6, 66, 36], [436, 188, 0.45, 70, 38],
+    [524, 194, 0.1, 62, 38], [566, 254, 0.15, 68, 32], [498, 290, 0.4, 56, 24], [592, 336, 0.15, 40, 24],
     // cascade
-    [506, 532, 0.36, 18, 16], [536, 530, 0.32, 24, 20], [586, 532, 0.24, 25, 19], [592, 494, 0.12, 15, 12], [640, 514, 0.24, 28, 19], [676, 532, 0.34, 29, 19], [658, 484, 0, 21, 12], [720, 488, 0.02, 30, 19], [726, 528, 0.32, 25, 18], [776, 494, 0.12, 31, 18], [782, 538, 0.32, 27, 18], [828, 508, -0.1, 18, 13], [832, 552, 0.22, 30, 19], [872, 562, 0.02, 29, 20], [872, 606, 0.3, 31, 19], [908, 588, 0.02, 24, 18], [946, 630, 0.02, 24, 17], [910, 650, 0.2, 24, 17], [860, 656, 0.3, 28, 15], [812, 640, 0.22, 32, 18], [776, 658, 0.12, 20, 13], [692, 618, 0.34, 32, 19], [644, 626, 0.22, 30, 19], [716, 640, 0.26, 18, 12],
-  ];
-  for (const [px, py, z, rx, ry] of clusters) {
-    const p = V([px, py, z]), rad = [rx * 0.0132, ry * 0.0105, rx * 0.0115];
-    // attach to the closest wood, preferring wood that is lower than the cluster
-    let best = null, bd = 1e9;
-    for (const s of skeleton) {
-      const d = Math.hypot(s[0] - p[0], (s[1] - p[1]) * 1.1, (s[2] - p[2]) * 0.8) + Math.max(0, s[1] - p[1]) * 1.4;
-      if (d < bd) { bd = d; best = s; }
-    }
-    const dx = p[0] - best[0], dy = p[1] - best[1], dz = p[2] - best[2], dl = Math.hypot(dx, dy, dz) || 1;
-    const grow = [dx / dl, Math.max(0, dy / dl), dz / dl];
-    const root = [p[0], p[1] - rad[1] * 0.35, p[2]];
-    const mid = [best[0] + dx * 0.5 + r.gauss() * 0.06, best[1] + dy * 0.35 - 0.04 + r.gauss() * 0.04, best[2] + dz * 0.5 + r.gauss() * 0.05];
-    if (dl > 0.25) limb(c, shells.wood, r, [[...best, 0.032], [...mid, 0.024], [...root, 0.014]], { oid: OID.TRUNK, wander: 1.6 });
-    foliage(c, shells.canopy, r, { c: p, rad, grow, oid: OID.CANOPY });
-  }
-
-  // =========================================================================
-  // CANOPY details: project leaves, orchid, ladybug, bird
-  // =========================================================================
-  const projectLeaves = [];
-  [
-    { at: [150, 312, 0.75], from: [152, 292, 0.5], dir: [-0.55, -0.85, 0.25] },
-    { at: [226, 128, 0.35], from: [216, 152, 0.2], dir: [-0.5, 0.85, 0.2] },
-    { at: [350, 84, 0.3], from: [340, 106, 0.1], dir: [0.2, 1, 0.15] },
-    { at: [486, 118, 0.25], from: [466, 134, 0], dir: [0.75, 0.7, 0.2] },
-    { at: [566, 222, 0.5], from: [546, 232, 0.4], dir: [0.9, 0.35, 0.3] },
-    { at: [636, 278, 0.3], from: [618, 272, 0.1], dir: [0.95, -0.2, 0.3] },
-    { at: [520, 334, 0.6], from: [524, 318, 0.4], dir: [-0.25, -1, 0.25] },
-    { at: [232, 268, 1.05], from: [240, 252, 0.85], dir: [-0.65, -0.7, 0.3] },
-  ].forEach((s, i) => {
-    const base = V(s.at), length = 0.44, d = new THREE.Vector3(...s.dir).normalize();
-    twig(c, r, [V(s.from), base], { oid: OID.LEAF0 + i, loose: 0.3, vis: 0.62, sway: 0.005, tone: 0.7 });
-    blade(c, shells.small, { base, dir: s.dir, nrm: [0.1, 0.25, 1], length, width: 0.115, rows: 4, oid: OID.LEAF0 + i, loose: 0.3, vis: 0.62, sway: 0.005 });
-    const project = projects[i % projects.length];
-    projectLeaves.push({
-      meshes: [proxy(SPHERE, new THREE.Vector3(...base).addScaledVector(d, length * 0.5).toArray(), [0.23, 0.23, 0.23])],
-      key: 'leaf', label: project.title, index: String((i % projects.length) + 1).padStart(2, '0'), oids: [OID.LEAF0 + i], project: project.id,
-    });
-  });
-
-  // orchid rooted on the trunk, arching into the empty space under the crown
-  const stemPts = [[352, 396, 0.62], [400, 386, 0.8], [462, 376, 0.86], [530, 388, 0.84], [584, 424, 0.8]].map(V);
-  const stem = twig(c, r, stemPts, { oid: OID.ORCHID, loose: 0.3, vis: 0.5, tone: 0.85, sway: 0.006 });
-  [[0.5, 0.24], [0.68, 0.225], [0.84, 0.2]].forEach(([t, s], i) => {
-    const p = stem.getPointAt(t), fc = [p.x + 0.02, p.y - 0.17 - i * 0.015, p.z + 0.12];
-    twig(c, r, [p.toArray(), fc], { oid: OID.ORCHID, loose: 0.3, vis: 0.5, tone: 0.7, sway: 0.006 });
-    orchidFlower(c, shells.small, r, { c: fc, facing: [-0.18 + i * 0.1, 0.02, 1], up: [0.1 - i * 0.08, 1, 0], s, oid: OID.ORCHID, loose: 0.3, vis: 0.5 });
-  });
-  [0.93, 0.985].forEach((t, i) => {
-    const p = stem.getPointAt(t);
-    ball(c, null, r, { c: [p.x, p.y - 0.06, p.z + 0.03], rad: [0.045 - i * 0.01, 0.06 - i * 0.012, 0.045 - i * 0.01], n: 8, rough: 0, oid: OID.ORCHID, loose: 0.3, vis: 0.5, sway: 0.008 });
-  });
-  for (const d of [[-0.5, -0.5, 0.7], [0.3, -0.75, 0.7], [0.75, 0.25, 0.5]]) {
-    blade(c, shells.small, { base: stemPts[0], dir: d, nrm: [0.1, 0.8, 0.8], length: 0.42, width: 0.09, rows: 4, curl: 0.35, oid: OID.ORCHID, loose: 0.3, vis: 0.5, sway: 0.002 });
-  }
-  const flower = stem.getPointAt(0.68);
+    [548, 524, 0.32, 54, 28], [654, 504, 0.12, 72, 32], [764, 504, 0.05, 68, 32], [806, 560, 0.2, 64, 30], [896, 590, 0.05, 66, 38], [908, 644, 0.15, 48, 24], [806, 650, 0.2, 62, 26], [690, 624, 0.3, 66, 28],
+  ]) crown(c, shells.canopy, r, { c: [X(px), Y(py), z], rx: rx * 0.0122, ry: ry * 0.0126, gap: 0.3, oid: OID.CANOPY, vis: (p) => 0.3 + 0.75 * presence(p) });
 
   // ---- assemble: one model, one pivot ------------------------------------
   const group = new THREE.Group();
@@ -215,34 +117,8 @@ export function createEcosystem() {
   const mesh = {};
   for (const [k, s] of Object.entries(shells)) { mesh[k] = s.mesh(mats); model.add(mesh[k]); }
 
-  // ladybug ---------------------------------------------------------------
-  const lb = new Form(), lr = makeRand(5), lo = { oid: OID.LADY, str: 1.2, size: 0.7, loose: 0.1, vis: 0.8 }, lshell = new Shell();
-  ball(lb, lshell, lr, { ...lo, c: [0, 0, 0], rad: [0.1, 0.075, 0.08], n: 14, under: 0.15, rough: 0, turn: 0 });
-  ball(lb, null, lr, { ...lo, c: [0.1, 0.015, 0], rad: [0.032, 0.03, 0.036], n: 6, rough: 0 });
-  for (const s of [-1, 1]) {
-    for (const x of [-0.045, 0, 0.045]) lb.edge([x, 0, s * 0.07], [x + 0.015, -0.03, s * 0.115], 0.9, lo);
-    lb.chain([[0.12, 0.03, s * 0.012], [0.165, 0.06, s * 0.035]], 0.6, lo);
-  }
-  const ladybug = lb.build(mats);
-  ladybug.add(lshell.mesh(mats));
-  model.add(ladybug);
-  const lady = { t: 0.5, from: 0.5, to: 0.5, t0: 0, dur: 1, next: 3 };
-
-  // bird ------------------------------------------------------------------
-  const bird = makeBird(mats, { seed: 31, oid: OID.BIRD });
-  const perch = new THREE.Vector3(...V([630, 190, 0.18])).add(new THREE.Vector3(0, 0.15, 0));
-  model.add(bird.group);
-  let flight = null;
-  const resetBird = () => {
-    flight = null;
-    bird.group.visible = true;
-    bird.group.position.copy(perch); bird.group.rotation.set(0, 2.75, 0); bird.group.scale.setScalar(0.44);
-    bird.setPose(1, 0);
-  };
-  resetBird();
-  const birdTarget = { meshes: [proxy(SPHERE, perch.toArray(), [0.28, 0.24, 0.28])], key: 'bird', label: 'Contact', index: '', oids: [OID.BIRD], anchor: perch.clone().add(new THREE.Vector3(0, 0.24, 0)) };
-  const orchidTarget = { meshes: [proxy(SPHERE, [flower.x, flower.y - 0.12, flower.z], [0.72, 0.36, 0.3])], key: 'orchid', label: 'Orchid — Individual works', index: '→', oids: [OID.ORCHID] };
-  for (const t of [...projectLeaves, birdTarget, orchidTarget]) for (const m of t.meshes) model.add(m);
+  const grove = createGrove(groveMats, birdMats, projects, OID);
+  group.add(grove.group);
 
   // =========================================================================
   // Camera: one object, several viewpoints
@@ -255,21 +131,22 @@ export function createEcosystem() {
   };
   const wide = (a) => clamp((a - 0.46) / 1.1);
   const mixN = (a, b, t) => a + (b - a) * t;
+  let chosen = grove.targets[0];
   const poses = {
-    main: (m, a) => view([mixN(-0.5, 1.0, clamp((a - 1.1) / 0.75)), mixN(3.0, 3.82, wide(a)), 0], [m.x * 0.075, 0.055 + m.y * 0.035, 1], 3.55, mixN(2.9, 5.4, wide(a)), a),
+    main: (m, a) => view([mixN(-0.5, 1.0, clamp((a - 1.1) / 0.75)), mixN(3.0, 3.82, wide(a)), 0], [m.x * 0.13, 0.065 + m.y * 0.05, 1], 3.55, mixN(2.9, 5.4, wide(a)), a),
     stone: (m, a) => view([mixN(-3.5, -3.3, wide(a)), 3.3, 0.2], [0.3 + m.x * 0.1, 0.08 + m.y * 0.04, 1], 2.75, mixN(2.1, 3.2, wide(a)), a),
-    canopy: (m, a) => view([mixN(0.95, -0.1, wide(a)), 5.0, 0.2], [-0.06 + m.x * 0.12, -0.03 + m.y * 0.06, 1], 2.4, mixN(2.4, 3.4, wide(a)), a),
+    // the space behind the crown; works pages lean in to the chosen mass
+    canopy: (m, a) => view([mixN(0.5, 0, wide(a)), GROVE_AT.y + 3, GROVE_AT.z], [-0.04 + m.x * 0.16, 0.02 + m.y * 0.08, 1], 2.55, mixN(2.2, 3.4, wide(a)), a),
     moss: (m, a) => view([2.4, 0.9, 1.2], [m.x * 0.04, 0.3, 1], 1.5, mixN(1.6, 2.2, wide(a)), a), // where the 3D view hands over to the flat board
-    orchid: (m, a) => {
-      const hh = 0.95, hw = hh * Math.max(a, 0.6);
-      return view([flower.x - (a > 1 ? 0.56 * hw : 0), flower.y - 0.16 + (a > 1 ? 0.1 : 0), flower.z], [0.12 + m.x * 0.1, 0.05 + m.y * 0.05, 1], hh, 0.5, a);
+    works: (m, a) => {
+      const hh = 1.7, hw = hh * Math.max(a, 0.6), p = chosen.at;
+      return view([GROVE_AT.x + p.x - (a > 1 ? 0.62 * hw : 0), GROVE_AT.y + p.y, GROVE_AT.z + p.z], [0.1 + m.x * 0.1, 0.04 + m.y * 0.05, 1], hh, 0.8, a);
     },
   };
 
   const toLocal = new THREE.Matrix4(), ray = new THREE.Ray();
-  const tilt = { x: 0, y: 0, vx: 0, vy: 0 };
   return {
-    group, model, mats, get dots() { return c.dots; }, get edges() { return c.edges; },
+    group, model, mats, grove, get dots() { return c.dots + grove.form.dots; }, get edges() { return c.edges + grove.form.edges; },
     poses,
     targets: {
       main: [
@@ -278,17 +155,36 @@ export function createEcosystem() {
         { key: 'moss', label: 'Moss — Experience', index: '03', oids: [OID.MOSS, OID.GROUND] },
       ],
       stone: [],
-      canopy: [...projectLeaves, orchidTarget, birdTarget],
+      canopy: [...grove.targets, grove.birdTarget],
       moss: [],
-      orchid: [],
+      works: [],
     },
-    /** Where a world-space ray first meets the sculpture: { key, dist, point } (world) or null. */
-    surface(worldRay) {
+    /** What the works page shows behind it: the mass of that project. */
+    choose(id) { chosen = grove.targets.find((x) => x.project === id) || grove.targets[0]; },
+    /** Each space is there only while the camera is in or near it; in between, both are. */
+    travel(z, alpha) {
+      const tree = alpha * smoothstep(-3, 0.5, z), far = alpha * smoothstep(6, -11, z);
+      mats.uniforms.uAlpha.value = tree; model.visible = tree > 0.002;
+      groveMats.uniforms.uAlpha.value = far; grove.group.children[0].visible = grove.group.children[1].visible = far > 0.002;
+      birdMats.uniforms.uAlpha.value = grove.flying ? alpha : far;
+    },
+    /** The node (one dot) under the pointer, or -1. */
+    node(camera, px, size, reach, inGrove) {
+      const o = { camera, px, size, reach, uniforms: mats.uniforms };
+      return inGrove ? nodeUnder({ ...o, nodes: grove.form.nodes, shells: [grove.shell], object: grove.group }) : nodeUnder({ ...o, nodes: c.nodes, shells: Object.values(shells), object: model });
+    },
+    /** Where a world-space ray first meets the sculpture: { key | tag, dist, point } (world) or null. */
+    surface(worldRay, inGrove = false) {
+      if (inGrove) {
+        const h = grove.shell.hit(ray.copy(worldRay).applyMatrix4(toLocal.copy(grove.group.matrixWorld).invert()));
+        if (h) grove.group.localToWorld(h.point);
+        return h;
+      }
       ray.copy(worldRay).applyMatrix4(toLocal.copy(model.matrixWorld).invert());
       let best = null;
       for (const [k, s] of Object.entries(shells)) {
         const h = s.hit(ray);
-        if (h && (!best || h.dist < best.dist)) best = { ...h, key: k === 'wood' || k === 'small' ? 'canopy' : k };
+        if (h && (!best || h.dist < best.dist)) best = { ...h, key: k === 'wood' ? 'canopy' : k };
       }
       if (best) model.localToWorld(best.point);
       return best;
@@ -296,53 +192,24 @@ export function createEcosystem() {
     /** Quiet everything that is not the subject of the current section. */
     focus(state, out) {
       out.fill(0);
-      if (state === 'stone') { out[OID.CANOPY] = out[OID.TRUNK] = -0.62; out[OID.ORCHID] = -0.5; }
-      if (state === 'canopy') { out[OID.STONE] = -0.35; out[OID.GROUND] = out[OID.MOSS] = -0.4; }
+      if (state === 'stone') { out[OID.CANOPY] = out[OID.TRUNK] = -0.62; }
       if (state === 'moss') { out[OID.STONE] = out[OID.CANOPY] = out[OID.TRUNK] = -0.35; out[OID.GROUND] = out[OID.MOSS] = 0; }
-      if (state === 'orchid') { out.fill(-0.86); out[OID.ORCHID] = -0.1; }
+      if (state === 'works') out.fill(-0.6);
       return out;
     },
 
-    update(t, dt, input, state, time, amount) {
-      // it leans a little towards the pointer, on a soft spring's time
-      const k0 = state === 'main' ? 1 : 0.35, gx = -input.smooth.y * 0.022 * k0, gy = input.smooth.x * 0.075 * k0;
-      tilt.vx += ((gx - tilt.x) * 3 - tilt.vx * 3.4) * dt; tilt.vy += ((gy - tilt.y) * 3 - tilt.vy * 3.4) * dt;
-      tilt.x += tilt.vx * dt; tilt.y += tilt.vy * dt;
-      // and floats: sums of slow sines whose periods never line up, so it does not loop
+    update(t, time, amount) {
+      // it floats: sums of slow sines whose periods never line up, so it does not loop.
+      // (Parallax is the camera's job alone: turning the model too would cancel it.)
       const w = (a, b, p) => (Math.sin(time * a + p) + 0.6 * Math.sin(time * b + p * 1.7)) * amount;
       pivot.position.set(w(0.113, 0.071, 0) * 0.07, 3 + w(0.147, 0.089, 2) * 0.075, w(0.097, 0.061, 4) * 0.09);
-      pivot.rotation.set(tilt.x + w(0.083, 0.131, 1) * 0.008, tilt.y + w(0.067, 0.109, 3) * 0.018, w(0.091, 0.053, 5) * 0.006);
+      pivot.rotation.set(w(0.083, 0.131, 1) * 0.014, w(0.067, 0.109, 3) * 0.052, w(0.091, 0.053, 5) * 0.008);
 
-      // ladybug: mostly still, now and then a short walk along its limb
-      if (t > lady.next && t > lady.t0 + lady.dur) {
-        lady.from = lady.t; lady.to = clamp(lady.t + (Math.random() < 0.5 ? -1 : 1) * (0.05 + Math.random() * 0.1), 0.25, 0.85);
-        lady.t0 = t; lady.dur = 1.6 + Math.random(); lady.next = t + lady.dur + 2.5 + Math.random() * 4;
-      }
-      const k = Math.min(1, (t - lady.t0) / lady.dur);
-      lady.t = lady.from + (lady.to - lady.from) * (k * k * (3 - 2 * k));
-      const p = ladyLimb.at(lady.t), q = ladyLimb.at(Math.min(1, lady.t + 0.03)), dir = Math.sign(lady.to - lady.from) || 1;
-      const ang = Math.atan2(q.y - p.y, q.x - p.x);
-      ladybug.position.set(p.x - Math.sin(ang) * 0.1, p.y + Math.cos(ang) * 0.1, p.z + 0.05);
-      ladybug.rotation.set(0.5, dir < 0 ? Math.PI : 0, dir < 0 ? -ang : ang);
-      ladybug.scale.setScalar(1 + Math.sin(t * 2.2) * 0.015);
-
-      // bird: perched, or crossing the overview on its way out
-      if (flight) {
-        const kb = Math.min(1, (t - flight.t0) / flight.dur), u = kb * kb * (1.6 - 0.6 * kb);
-        bird.group.position.copy(flight.curve.getPoint(u));
-        const n = flight.curve.getTangent(u);
-        bird.group.rotation.set(0, Math.atan2(-n.z, n.x), Math.atan2(n.y, Math.hypot(n.x, n.z)) * 0.6);
-        bird.setPose(Math.max(0, 1 - kb * 12), t * 17);
-        if (kb >= 1) { bird.group.visible = false; flight = null; }
-      } else if (bird.group.visible) bird.group.rotation.z = Math.sin(t * 1.7) * 0.03;
-
+      grove.update(t, w);
     },
 
-    flyBird(t) {
-      const a = perch;
-      flight = { t0: t, dur: 6, curve: new THREE.CatmullRomCurve3([a.clone(), new THREE.Vector3(a.x + 0.8, a.y + 0.5, 1), new THREE.Vector3(a.x + 2, 5.3, 2.4), new THREE.Vector3(5.6, 4.2, 1.8), new THREE.Vector3(7.2, 5.4, -1), new THREE.Vector3(13, 9, -6)]) };
-    },
-    resetBird,
-    get birdFlying() { return !!flight; },
+    flyBird: grove.fly,
+    resetBird: grove.reset,
+    get birdFlying() { return grove.flying; },
   };
 }

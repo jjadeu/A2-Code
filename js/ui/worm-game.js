@@ -83,7 +83,7 @@ export function createWormGame({ board, showcase, root, now, onState }) {
     step = Math.max(MIN_STEP, step * 0.975);
     root.classList.add('scored');
     board.burst(apple, now());
-    showcase.next(now());
+    showcase.next(now(), board.px(apple));
     spawnApple();
   }
 
@@ -97,7 +97,8 @@ export function createWormGame({ board, showcase, root, now, onState }) {
       if (running) { acc += dt; while (acc >= step && running) { acc -= step; advance(); } }
       showcase.update(t, reduced);
     },
-    draw(t) { board.draw(t, { body, prev, alpha: running ? Math.min(1, acc / step) : 1, apple, appleT, idle: !running && !over, over }); },
+    /** pointer: window pixels or null. In play the snake's head is the light. */
+    draw(t, pointer) { board.draw(t, { pointer, running, body, prev, alpha: running ? Math.min(1, acc / step) : 1, apple, appleT, idle: !running && !over, over }); },
     /** The window changed size while no game is running: re-centre the snake. */
     relayout() { if (!running && !over) lay('right'); },
     onKey(e) {

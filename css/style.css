@@ -52,6 +52,7 @@ a { color: inherit; text-decoration: none; }
 }
 :root[data-theme="light"] #scene { filter: invert(1); }
 body.pointing #scene { cursor: pointer; }
+body.looking #scene { cursor: grabbing; }
 
 /* ---------------------------------------------------------------------------
    Chrome
@@ -140,13 +141,13 @@ body.transitioning .nav-arrow { opacity: 0; pointer-events: none; }
 /* ---------------------------------------------------------------------------
    Section panels (shown only in their state)
 --------------------------------------------------------------------------- */
-.panel, .words, .word-lines, .word-popup, .game, .orchid-page {
+.panel, .words, .word-lines, .word-popup, .game, .works-page {
   opacity: 0; visibility: hidden;
   transition: opacity 0.7s var(--ease), visibility 0s linear 0.7s;
 }
 body[data-state="stone"]:not(.transitioning) :is(.panel-stone, .words, .word-lines, .word-popup),
 body[data-state="moss"]:not(.transitioning) :is(.panel-moss, .game),
-body[data-state="orchid"]:not(.transitioning) .orchid-page {
+body[data-state="works"]:not(.transitioning) .works-page {
   opacity: 1; visibility: visible; transition: opacity 0.9s var(--ease) 0.1s, visibility 0s;
 }
 .panel {
@@ -232,7 +233,7 @@ body.playing .game-exit { border-color: currentColor; }
 .dpad [data-dir="right"] { grid-column: 3; grid-row: 2; }
 @media (hover: hover) and (pointer: fine) { .dpad { display: none; } }
 
-/* the project image: a large square centred behind the snake and the apple */
+/* the project image: a large square behind the snake, towards the eaten apple */
 .showcase, .board { position: fixed; inset: 0; pointer-events: none; opacity: 0; }
 .showcase { z-index: 2; overflow: hidden; }
 .board { z-index: 3; width: 100%; height: 100%; display: block; }
@@ -246,17 +247,18 @@ div.showcase-pic { background: var(--ph); }
   position: absolute; left: calc(100% + 18px); bottom: 110px; width: 190px;
   display: grid; gap: 6px; font-size: 12px; line-height: 1.5;
 }
+.showcase-item.flip figcaption { left: auto; right: calc(100% + 18px); text-align: right; }
 .showcase-item .desc { font-size: 11px; color: var(--muted); }
 @media (max-aspect-ratio: 8/5) {
-  .showcase-item figcaption { left: 16px; bottom: 14px; width: auto; right: 16px; color: #fff; }
+  .showcase-item figcaption, .showcase-item.flip figcaption { left: 16px; bottom: 14px; width: auto; right: 16px; text-align: left; color: #fff; }
   .showcase-item figcaption .mono { color: #fff; }
   .showcase-item .desc { display: none; }
 }
 
 /* ---------------------------------------------------------------------------
-   Orchid page: two columns, left list sticky, right scrolls
+   Works page: two columns, left list sticky, right scrolls
 --------------------------------------------------------------------------- */
-.orchid-page {
+.works-page {
   position: fixed; inset: 0; z-index: 12;
   display: grid; grid-template-columns: minmax(220px, 28vw) 1fr;
   padding-top: calc(var(--gutter) + 72px);
@@ -285,7 +287,7 @@ div.showcase-pic { background: var(--ph); }
 .op-project .imgs { grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 300px)); }
 .op-project .ph { aspect-ratio: 1 / 1; background: var(--ph); width: 100%; }
 .op-project .body { margin-top: 24px; display: grid; gap: 12px; font-size: 13px; line-height: 1.75; max-width: 560px; }
-body[data-state="orchid"] .contact { background: var(--panel); padding: 8px 10px; }
+body[data-state="works"] .contact { background: var(--panel); padding: 8px 10px; }
 
 .fallback { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: var(--muted); font-size: 14px; }
 .webgl-msg { display: none; }
@@ -302,9 +304,9 @@ body.no-webgl .webgl-msg { display: grid; }
   .nav-arrow.up { top: calc(var(--gutter) + 52px); }
   .nav-arrow.down { bottom: calc(var(--gutter) + 130px); }
   .nav-arrow.back { top: auto; bottom: calc(var(--gutter) + 150px); }
-  .orchid-page { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .works-page { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .op-project .meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  body[data-state="orchid"] .nav-arrow.back { background: var(--panel); bottom: calc(var(--gutter) + 52px); }
+  body[data-state="works"] .nav-arrow.back { background: var(--panel); bottom: calc(var(--gutter) + 52px); }
   body[data-state="moss"] .nav-arrow.back { bottom: calc(var(--gutter) + 188px); }
   .dpad { bottom: calc(var(--gutter) + 92px); }
   .op-list { display: flex; overflow-x: auto; gap: 18px; margin: 8px 0 14px; }
@@ -324,7 +326,7 @@ body.no-webgl .webgl-msg { display: grid; }
 }
 .word::after, .nav-arrow::after { inset: -8px -14px; opacity: 0.8; }
 .intro, .panel, .contact, .nav-arrow, .word { isolation: isolate; }
-body[data-state="orchid"] :is(.contact, .nav-arrow)::after { display: none; }
+body[data-state="works"] :is(.contact, .nav-arrow)::after { display: none; }
 body.playing .nav-arrow.up { opacity: 0; pointer-events: none; }
 .word { font-weight: 500; opacity: 0.95; }
 .panel .hint, .intro .sub, .intro .eyebrow { color: color-mix(in srgb, var(--fg) 62%, var(--bg)); }

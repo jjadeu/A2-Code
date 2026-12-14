@@ -1,4 +1,4 @@
-// Portfolio projects (dummy). Used by the Orchid page and the canopy leaves.
+// Portfolio projects (dummy). Each one is a mass of foliage on the canopy branch (the first five) and a section of the works page.
 // Replace freely: every field is optional except id and title.
 // Images are placeholders: a solid #FF0000 square is rendered for each entry in `images`.
 export const projects = [

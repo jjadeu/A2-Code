@@ -68,7 +68,7 @@ export function rock(form, shell, r, o) {
   form.mesh(V, F, { shell, flat: round ? 2 : 4, floor: round ? 0.26 : 0.3, str: 1.1, ...o });
 }
 
-/** An irregular ball: foliage pads, moss cushions, buds, bodies. */
+/** An irregular ball: small bodies. */
 export function ball(form, shell, r, o) {
   const { c, rad, n = 20, rough = 0.12, under = 1, seed = r() * 90, shape = null } = o;
   const net = sphereNet(n), turn = o.turn ?? r() * 6.283, cs = Math.cos(turn), sn = Math.sin(turn);
@@ -82,16 +82,6 @@ export function ball(form, shell, r, o) {
   // the net is right-handed before the turn (a rotation), so faces stay outward
   form.mesh(V, net.F, { shell, flat: 2, floor: 0.2, ...o });
   return { V, net };
-}
-
-/** MOSS CUSHION: a low dome with a few sprouting capsules. */
-export function mossCushion(form, shell, r, o) {
-  const { c, rad } = o;
-  const { V } = ball(form, shell, r, { n: Math.round(clamp(12 + rad[0] * 22, 14, 26)), under: 0.35, rough: 0.12, str: 0.95, ...o });
-  for (const p of V) if (p[1] > c[1] + rad[1] * 0.55 && r() < 0.5) {
-    const h = r.range(0.07, 0.15), tip = [p[0] + r.gauss() * 0.02, p[1] + h, p[2]];
-    form.edge(p, tip, 0.45, o); form.dot(tip, 0.35, o);
-  }
 }
 
 /** GROUND: one sparse triangulated terrain. Returns { at(x, z) }. */
@@ -115,7 +105,7 @@ export function mossGround(form, shell, r, o) {
  * twisting tube; where it gets thin it becomes a single jointed line.
  */
 export function limb(form, shell, r, pts, o = {}) {
-  const { twist = 3, wander = 0.8, dead = false } = o;
+  const { twist = 3, wander = 0.8, dead = false, tri = false } = o; // tri: facets like the rocks instead of rings
   const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(p[0], p[1], p[2])), false, 'centripetal');
   const radAt = (t) => { const u = t * (pts.length - 1), i = Math.min(pts.length - 2, Math.floor(u)); return lerp(pts[i][3], pts[i + 1][3], u - i); };
   const at = (t) => curve.getPoint(clamp(t));
@@ -151,7 +141,9 @@ export function limb(form, shell, r, pts, o = {}) {
       }
       if (i) for (let s = 0; s < k; s++) {
         const a = (i - 1) * k + s, b = (i - 1) * k + ((s + 1) % k);
-        F.push([a, b, b + k, a + k]);
+        if (!tri) F.push([a, b, b + k, a + k]);
+        else if ((i + s) % 2) F.push([a, b, b + k], [a, b + k, a + k]);
+        else F.push([a, b, a + k], [b, b + k, a + k]);
       }
     }
     // close the end: onto the first joint of the thin part, or a short cap
@@ -164,80 +156,17 @@ export function limb(form, shell, r, pts, o = {}) {
   return { C: J.map((j) => j.p), at, curve };
 }
 
-/** TWIG / STEM: a jointed line. Returns its curve. */
-export function twig(form, r, pts, o = {}) {
-  const { step = 0.16, tone = 0.6 } = o;
-  const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)));
-  const n = Math.max(1, Math.round(curve.getLength() / step));
-  form.chain(curve.getSpacedPoints(n).map((p) => p.toArray()), tone, o);
-  return curve;
-}
-
-/** FOLIAGE PAD: a flat-bottomed faceted cloud with needles fanning off its top. */
-export function foliage(form, shell, r, o) {
-  const { c, rad } = o;
-  const { V } = ball(form, shell, r, { n: Math.round(clamp(8 + rad[0] * 34, 14, 25)), under: 0.5, rough: 0.2, sway: 0.004, str: 0.8, ...o });
-  for (const p of V) {
-    const d = new THREE.Vector3((p[0] - c[0]) / rad[0], (p[1] - c[1]) / rad[1], (p[2] - c[2]) / rad[2]);
-    if (d.y < -0.1) continue;
-    d.y += 0.35; d.normalize();
-    for (let k = 0; k < 3; k++) {
-      const h = r.range(0.06, 0.105), tip = [p[0] + (d.x + (k - 1) * 0.6) * h, p[1] + (d.y - Math.abs(k - 1) * 0.12) * h, p[2] + d.z * h];
-      form.edge(p, tip, 0.42, { sway: 0.004, ...o, near: 0.35 });
-      form.dot(tip, 0.1, { sway: 0.004, ...o, near: 1, size: 0.7 });
-    }
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Leaves and flowers
-// ---------------------------------------------------------------------------
 /**
- * BLADE: a thin surface spanned between a mid-rib and two edges; used for
- * leaves and for every petal. prof(t) gives the half-width (0..1) along it.
+ * CROWN: one pruned mass of foliage, cut like the rocks: domed on top, almost
+ * flat underneath, only vertices and edges. c = centre, rx / ry = half sizes.
+ * One closed solid, so every edge ends in a dot and nothing dangles.
  */
-export function blade(form, shell, o) {
-  const { base, dir, nrm, length, width, rows = 5, curl = 0.15, fold = 0.25, prof = (t) => Math.sin(Math.PI * t ** 0.8), veins = 0.35, w = 0.9 } = o;
-  const d = new THREE.Vector3(...dir).normalize(), n = new THREE.Vector3(...nrm);
-  n.addScaledVector(d, -n.dot(d)).normalize();
-  const s = new THREE.Vector3().crossVectors(d, n), b = new THREE.Vector3(...base);
-  const P = (t, side) => {
-    const h = width * prof(t) * side;
-    return b.clone().addScaledVector(d, t * length).addScaledVector(s, h).addScaledVector(n, -curl * length * t * t + Math.abs(h) * fold).toArray();
-  };
-  const fine = { ...o, near: Math.max(o.near ?? 0, 0.65) }; // veins come forward in the close-up
-  const L = [P(0, 0)], M = [P(0, 0)], R = [P(0, 0)];
-  for (let i = 1; i <= rows; i++) { const t = i / (rows + 1); L.push(P(t, -1)); M.push(P(t, 0)); R.push(P(t, 1)); }
-  const tip = P(1, 0);
-  L.push(tip); M.push(tip); R.push(tip);
-  for (let i = 1; i < L.length; i++) {
-    form.edge(L[i - 1], L[i], w, o); form.edge(R[i - 1], R[i], w, o); form.edge(M[i - 1], M[i], w * 0.6, o);
-    if (i < L.length - 1) {
-      form.edge(M[i - 1], L[i], veins, fine); form.edge(M[i - 1], R[i], veins, fine); // veins sweep forward
-      form.dot(L[i], 0.6, o); form.dot(R[i], 0.6, o); form.dot(M[i], 0.25, fine);
-    }
+export function crown(form, shell, r, o) {
+  const { c: [x, y, z], rx, ry, gap = 0.4 } = o;
+  const k = Math.max(9, Math.round((rx + ry) * 2.8 / gap)), lobe = r() * 6.283, poly = [];
+  for (let i = 0; i < k; i++) {
+    const a = (i / k) * Math.PI * 2, q = 1 + 0.085 * Math.sin(a * 3 + lobe) + 0.04 * Math.sin(a * 5 + lobe * 2) + r.gauss() * 0.03, s = Math.sin(a);
+    poly.push([x + Math.cos(a) * rx * q, y + (s > 0 ? s * ry : s * ry * 0.55) * q]);
   }
-  form.dot(L[0], 0.6, o); form.dot(tip, 0.9, o);
-  if (shell) {
-    const V = [...L, ...M, ...R], q = L.length, F = [];
-    for (let i = 1; i < q; i++) F.push([i - 1, i, q + i, q + i - 1], [q + i - 1, q + i, 2 * q + i, 2 * q + i - 1]);
-    shell.add(V, F);
-  }
-}
-
-/** ORCHID: three sepals, two broad petals, a three-lobed lip and its column. */
-export function orchidFlower(form, shell, r, o) {
-  const { c, facing, up, s } = o;
-  const f = new THREE.Vector3(...facing).normalize(), u = new THREE.Vector3(...up);
-  u.addScaledVector(f, -u.dot(f)).normalize();
-  const x = new THREE.Vector3().crossVectors(u, f), at = new THREE.Vector3(...c), opt = { sway: 0.008, ...o };
-  const dirOf = (deg, lean = 0) => { const a = (deg * Math.PI) / 180; return x.clone().multiplyScalar(Math.cos(a)).addScaledVector(u, Math.sin(a)).addScaledVector(f, lean).toArray(); };
-  const from = (deg, q, lift = 0) => { const a = (deg * Math.PI) / 180; return at.clone().addScaledVector(x, Math.cos(a) * q * s).addScaledVector(u, Math.sin(a) * q * s).addScaledVector(f, lift * s).toArray(); };
-  const nrm = f.toArray();
-  for (const a of [90, 214, 326]) blade(form, shell, { ...opt, base: from(a, 0.1, -0.06), dir: dirOf(a, 0.1), nrm, length: s * 0.98, width: s * 0.3, rows: 4, curl: 0.3, prof: (t) => Math.sin(Math.PI * t ** 0.75) });
-  for (const a of [14, 166]) blade(form, shell, { ...opt, base: from(a, 0.1, 0.04), dir: dirOf(a, 0.16), nrm, length: s * 1.02, width: s * 0.5, rows: 5, curl: 0.34, prof: (t) => Math.sin(Math.PI * t ** 0.62) ** 0.75 });
-  // lip: two raised side lobes and a long front lobe
-  for (const a of [222, 318]) blade(form, null, { ...opt, near: 0.8, size: 0.6, base: from(270, 0.06, 0.14), dir: dirOf(a, 0.8), nrm, length: s * 0.34, width: s * 0.13, rows: 2, curl: -0.4 });
-  blade(form, shell, { ...opt, near: 0.6, size: 0.7, base: from(270, 0.08, 0.14), dir: dirOf(270, 0.6), nrm, length: s * 0.55, width: s * 0.17, rows: 3, curl: 0.5 });
-  ball(form, null, r, { ...opt, near: 0.8, size: 0.6, c: from(90, 0.03, 0.17), rad: [s * 0.08, s * 0.1, s * 0.09], n: 6, rough: 0, str: 1 });
+  rock(form, shell, r, { str: 1, ...o, poly, z, depth: Math.min(rx, ry * 1.5), bevel: Math.min(rx, ry) * 1.05, round: 1, gap, seed: r() * 40 });
 }

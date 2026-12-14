@@ -1,7 +1,7 @@
-// OrchidPage — two-column individual-works page. Left: sticky list of
+// WorksPage — two-column individual-works page. Left: sticky list of
 // projects with an active state. Right: scrollable sections, one per project.
 // Built entirely from data/projects.js (ProjectCard = one <section>).
-export function createOrchidPage({ root, projects }) {
+export function createWorksPage({ root, projects }) {
   const list = root.querySelector('.op-list');
   const content = root.querySelector('.op-content');
 
