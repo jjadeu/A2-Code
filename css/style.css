@@ -94,6 +94,18 @@ body:not([data-state="main"]) .section-label { opacity: 1; }
 .intro h1 { font-weight: 300; font-size: clamp(22px, 2.4vw, 32px); letter-spacing: -0.01em; margin-bottom: 10px; }
 .intro .sub { font-size: 12px; line-height: 1.6; color: var(--muted); }
 body:not([data-state="main"]) .intro, body.transitioning .intro { opacity: 0; transform: translateY(10px); }
+/* while the ecosystem assembles there is only the scene and a way past it */
+body.opening .intro { opacity: 0; transform: translateY(10px); }
+.contact { transition: opacity 1s var(--ease); }
+body.opening .contact { opacity: 0; pointer-events: none; }
+.skip {
+  position: fixed; left: 50%; bottom: calc(var(--gutter) + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 20;
+  padding: 10px 14px; border: 0; background: none; color: var(--muted); cursor: pointer;
+  font: inherit; font-size: 10px; letter-spacing: 0.24em; text-transform: uppercase;
+  opacity: 0; visibility: hidden; transition: opacity 0.6s var(--ease), color 0.3s, visibility 0s linear 0.6s;
+}
+.skip:hover, .skip:focus-visible { color: var(--fg); }
+body.opening .skip { opacity: 1; visibility: visible; transition: opacity 1s var(--ease) 0.8s, color 0.3s; }
 
 /* contact: bottom-right, always reachable */
 .contact {
@@ -120,6 +132,9 @@ body:not([data-state="main"]) .intro, body.transitioning .intro { opacity: 0; tr
 .hover-label.contact-label { pointer-events: auto; cursor: pointer; padding: 8px 12px; border-bottom: 1px solid var(--line); letter-spacing: 0.32em; }
 .hover-label.contact-label.show { animation: rise 0.5s var(--ease); }
 @keyframes rise { from { opacity: 0; translate: 0 6px; } }
+
+.hover-label .off { visibility: hidden; }
+.hover-label .typing > span:first-child::after { content: ''; display: inline-block; width: 0.5em; height: 0.8em; margin-right: -0.5em; background: currentColor; }
 
 /* section arrows */
 .nav-arrow {
@@ -292,6 +307,61 @@ body[data-state="works"] .contact { background: var(--panel); padding: 8px 10px;
 .fallback { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: var(--muted); font-size: 14px; }
 .webgl-msg { display: none; }
 body.no-webgl .webgl-msg { display: grid; }
+
+/* ---------------------------------------------------------------------------
+   Copy that rises: the words of a line come up from behind its baseline
+   together, the next line 45 ms later. Markup: js/ui/text.js
+--------------------------------------------------------------------------- */
+.w { display: inline-block; overflow: clip; overflow-clip-margin: 2px; vertical-align: bottom; }
+.w > span {
+  display: inline-block; transform: translateY(105%) skewY(5deg); transform-origin: 0 100%; opacity: 0;
+  transition: transform 0.3s var(--ease), opacity 0.3s;
+}
+body[data-state="main"]:not(.transitioning, .opening) .intro .w > span,
+body[data-state="stone"]:not(.transitioning) .panel-stone .w > span,
+body[data-state="moss"]:not(.transitioning) .panel-moss .w > span,
+body[data-state="works"]:not(.transitioning) .op-project .in .w > span {
+  transform: none; opacity: 1;
+  transition: transform 0.75s cubic-bezier(0.16, 1, 0.3, 1) calc(0.12s + var(--i, 0) * 45ms), opacity 0.2s calc(0.12s + var(--i, 0) * 45ms);
+}
+
+/* one line, drawn whenever something is chosen: in from the left, out to the right */
+.section-label::after, .contact a::before, .op-list button::after, .theme-toggle::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: -7px; height: 1px; background: currentColor;
+  transform: scaleX(0); transform-origin: 100% 50%; transition: transform 0.35s var(--ease);
+}
+.contact a, .op-list button { position: relative; }
+.theme-toggle { position: relative; }
+.theme-toggle::after { bottom: 0; left: 8px; right: 8px; }
+.op-list button::after { right: auto; bottom: 3px; width: 100%; }
+body:not([data-state="main"], .transitioning) .section-label::after { transform: scaleX(1); transform-origin: 0 50%; transition: transform 0.9s var(--ease) 0.1s; }
+.contact a:is(:hover, :focus-visible)::before, .op-list button:is(:hover, .active)::after, .theme-toggle:hover::after { transform: scaleX(1); transform-origin: 0 50%; }
+
+/* a project unfolds out of a line */
+.op-project .ph { clip-path: inset(50% 0 49.6% 0); transition: clip-path 0.9s cubic-bezier(0.16, 1, 0.3, 1) 0.1s; }
+.op-project .ph.in { clip-path: inset(0); }
+.op-project .meta { border-color: transparent; position: relative; }
+.op-project .meta::before, .op-project .meta::after { content: ''; position: absolute; left: 0; right: 0; top: -1px; height: 1px; background: var(--faint); transform: scaleX(0); transform-origin: 0 50%; transition: transform 1s var(--ease); }
+.op-project .meta::after { top: auto; bottom: -1px; transition-delay: 0.12s; }
+.op-project .meta.in::before, .op-project .meta.in::after { transform: scaleX(1); }
+
+/* ---------------------------------------------------------------------------
+   The pointer: one dot and the lines that meet in it (js/ui/cursor.js)
+--------------------------------------------------------------------------- */
+.has-cursor, .has-cursor * { cursor: none !important; }
+.cursor { position: fixed; inset: 0; z-index: 60; pointer-events: none; opacity: 0; transition: opacity 0.2s; color: var(--fg); }
+.cursor.on { opacity: 1; }
+.cursor i { position: absolute; background: currentColor; }
+.cursor .c-dot { width: 3px; height: 3px; margin: -1.5px; border-radius: 50%; }
+.cursor .c-lines, .cursor .c-lines > div { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+.cursor .c-lines > div { transition: transform 0.32s cubic-bezier(0.34, 1.4, 0.64, 1); }
+.cursor .c-lines i { left: -0.5px; top: -11px; width: 1px; height: 6px; transform-origin: 0.5px 11px; transition: height 0.25s var(--ease), top 0.25s var(--ease), transform-origin 0.25s var(--ease); }
+.cursor .c-lines i:nth-child(2) { transform: rotate(90deg); }
+.cursor .c-lines i:nth-child(3) { transform: rotate(180deg); }
+.cursor .c-lines i:nth-child(4) { transform: rotate(270deg); }
+.cursor.open .c-lines > div { transform: rotate(45deg) scale(1.45); }
+.cursor.down .c-lines > div { transform: scale(0.7); }
+.cursor.open.down .c-lines > div { transform: rotate(45deg) scale(0.8); }
 
 /* ---------------------------------------------------------------------------
    Small screens

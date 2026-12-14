@@ -1,4 +1,4 @@
-// Portfolio projects (dummy). Each one is a mass of foliage on the canopy branch (the first five) and a section of the works page.
+// Portfolio projects (dummy). Each one is a mass of foliage in the crown (the first four) and a section of the works page.
 // Replace freely: every field is optional except id and title.
 // Images are placeholders: a solid #FF0000 square is rendered for each entry in `images`.
 export const projects = [

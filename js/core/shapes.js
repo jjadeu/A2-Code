@@ -65,7 +65,7 @@ export function rock(form, shell, r, o) {
     const k = (i) => (i < m ? i : i + n - m);
     F.push([k(a), k(c), k(b)]);
   }
-  form.mesh(V, F, { shell, flat: round ? 2 : 4, floor: round ? 0.26 : 0.3, str: 1.1, ...o });
+  form.mesh(V, F, { shell, flat: round ? 2 : 4, floor: round ? 0.4 : 0.32, str: 1.1, ...o });
 }
 
 /** An irregular ball: small bodies. */
@@ -86,14 +86,17 @@ export function ball(form, shell, r, o) {
 
 /** GROUND: one sparse triangulated terrain. Returns { at(x, z) }. */
 export function mossGround(form, shell, r, o) {
-  const { x0, x1, z0, z1, height, gap = 0.7, fade } = o;
+  const { x0, x1, z0, z1, height, gap = 0.7, fade, coarse = 0 } = o;
   const flat = [];
-  let row = 0;
-  for (let z = z0; z <= z1; z += gap * 0.87, row++) for (let x = x0 + (row % 2) * gap * 0.5; x <= x1; x += gap)
-    flat.push([x + r.gauss() * gap * 0.13, z + r.gauss() * gap * 0.13]);
+  // rows run from the viewer into the distance; further away they are longer and looser
+  for (let z = z1, row = 0; z >= z0; row++) {
+    const far = Math.max(0, -z - 1), g = gap * (1 + far * coarse), side = far * 0.9;
+    for (let x = x0 - side + (row % 2) * g * 0.5; x <= x1 + side; x += g) flat.push([x + r.gauss() * g * 0.15, z + r.gauss() * g * 0.15]);
+    z -= g * 0.87;
+  }
   const V = flat.map(([x, z]) => [x, height(x, z), z]);
   const F = delaunay(flat).map(([a, b, c]) => [a, c, b]); // x-z plane: flip so normals point up
-  form.mesh(V, F, { shell, flat: 1, floor: 0.3, str: 0.75, ...o, fade: (p) => fade(p[0], p[2]) });
+  form.mesh(V, F, { shell, flat: 1, floor: 0.55, str: 0.9, ...o, fade: (p) => fade(p[0], p[2]) });
   return { at: height };
 }
 

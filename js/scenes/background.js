@@ -9,9 +9,9 @@ import { makeRand } from '../core/rand.js';
 
 const LAYERS = [
   // count, box size, distance of its centre, speed, size, brightness
-  { n: 1000, box: [76, 42, 36], ahead: 28, speed: 0.05, size: [1.6, 4.2], tone: [0.28, 0.85] },  // far: tiny, barely there
-  { n: 300, box: [28, 16, 13], ahead: 11.5, speed: 0.07, size: [0.55, 1.35], tone: [0.2, 0.7] },  // around the sculpture
-  { n: 54, box: [8.5, 5.4, 4.6], ahead: 4.2, speed: 0.06, size: [0.5, 1.05], tone: [0.16, 0.42] },  // foreground: larger, soft, few
+  { n: 1000, box: [76, 42, 36], ahead: 28, speed: 0.05, size: [1.5, 5.6], tone: [0.3, 1] },  // far: tiny, barely there
+  { n: 300, box: [28, 16, 13], ahead: 11.5, speed: 0.07, size: [0.45, 1.8], tone: [0.2, 0.8] },  // around the sculpture
+  { n: 70, box: [8.5, 5.4, 4.6], ahead: 4.2, speed: 0.06, size: [0.45, 1.5], tone: [0.14, 0.5] },  // foreground: larger, soft, few
 ];
 
 export function createBackground() {
@@ -48,7 +48,7 @@ export function createBackground() {
           vec4 mv = viewMatrix * vec4(p + c, 1.0);
           float depth = max(-mv.z, 0.01);
           float ps = look.x * uPx * 11.0 / depth;
-          vA = uAlpha * look.y * edge * smoothstep(0.9, 2.2, depth) * mix(1.0, 0.3, smoothstep(8.0, 42.0, depth)) * (0.85 + 0.15 * sin(uTime * 0.4 + look.z * 5.0)) * min(1.0, ps / 1.2);
+          vA = uAlpha * look.y * edge * smoothstep(0.9, 2.2, depth) * mix(1.0, 0.38, smoothstep(8.0, 42.0, depth)) * (0.85 + 0.15 * sin(uTime * 0.4 + look.z * 5.0)) * min(1.0, ps / 1.2);
           gl_PointSize = clamp(ps, 1.2, 12.0);
           gl_Position = projectionMatrix * mv;
         }

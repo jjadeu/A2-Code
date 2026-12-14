@@ -5,8 +5,8 @@ import { Form, Shell } from '../core/form.js';
 import { ball } from '../core/shapes.js';
 import { makeRand } from '../core/rand.js';
 
-function wing(mats, side, oid) {
-  const c = new Form(), w = { oid, size: 0.6, loose: 0.15, vis: 0.8 }, lead = [], trail = [];
+function wing(mats, side, oid, born) {
+  const c = new Form(), w = { oid, born, size: 0.6, loose: 0.15, vis: 0.8 }, lead = [], trail = [];
   for (let i = 0; i < 5; i++) {
     const u = i / 4, chord = 0.44 * (1 - u * 0.62);
     lead.push([0.1 - u * 0.14, Math.sin(u * Math.PI) * 0.04, side * u * 0.62]);
@@ -22,8 +22,8 @@ function wing(mats, side, oid) {
 }
 
 /** Returns { group, setPose(fold, flapPhase) }. */
-export function makeBird(mats, { seed = 9, oid = 0 } = {}) {
-  const r = makeRand(seed), c = new Form(), shell = new Shell(), o = { oid, str: 1.1, size: 0.6, loose: 0.15, vis: 0.8 };
+export function makeBird(mats, { seed = 9, oid = 0, born = 0 } = {}) {
+  const r = makeRand(seed), c = new Form(), shell = new Shell(), o = { oid, born, str: 1.1, size: 0.6, loose: 0.15, vis: 0.8 };
   // the body tapers towards the tail, the chest is fuller
   ball(c, shell, r, { ...o, c: [0, 0, 0], rad: [0.44, 0.23, 0.2], n: 16, rough: 0.02, turn: 0.3, shape: ([x, y, z]) => { const k = x < 0 ? 1 + x * 1.3 : 1; return [x, y * k + (x < 0 ? -x * 0.08 : 0), z * k]; } });
   ball(c, shell, r, { ...o, c: [0.4, 0.16, 0], rad: [0.15, 0.14, 0.13], n: 9, rough: 0.02, turn: 0 });
@@ -37,7 +37,7 @@ export function makeBird(mats, { seed = 9, oid = 0 } = {}) {
   const tail = [-1, -0.33, 0.33, 1].map((s) => [-0.9, -0.08, s * 0.14]);
   for (const t of tail) c.edge([-0.36, 0.02, 0], t, 0.7, o);
   c.chain(tail, 0.7, o);
-  const group = new THREE.Group(), L = wing(mats, -1, oid), R = wing(mats, 1, oid);
+  const group = new THREE.Group(), L = wing(mats, -1, oid, born), R = wing(mats, 1, oid, born);
   group.add(c.build(mats), shell.mesh(mats), L, R);
 
   function setPose(fold, phase) {

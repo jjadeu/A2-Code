@@ -1,6 +1,8 @@
 // WorksPage — two-column individual-works page. Left: sticky list of
 // projects with an active state. Right: scrollable sections, one per project.
 // Built entirely from data/projects.js (ProjectCard = one <section>).
+import { lines } from './text.js';
+
 export function createWorksPage({ root, projects }) {
   const list = root.querySelector('.op-list');
   const content = root.querySelector('.op-content');
@@ -33,6 +35,7 @@ export function createWorksPage({ root, projects }) {
     const body = s.querySelector('.body');
     for (const para of p.body || []) { const el = document.createElement('p'); el.textContent = para; body.appendChild(el); }
     content.appendChild(s);
+    lines(s.querySelector('h2')); lines(s.querySelector('.summary')); lines(body);
   }
 
   const buttons = [...list.querySelectorAll('button')];
@@ -47,6 +50,10 @@ export function createWorksPage({ root, projects }) {
     setActive(id);
   };
   buttons.forEach((b) => b.addEventListener('click', () => scrollTo(b.dataset.id)));
+
+  // each project arrives once, when it is first scrolled into view
+  const arrive = new IntersectionObserver((list) => { for (const x of list) if (x.isIntersecting) { x.target.classList.add('in'); arrive.unobserve(x.target); } }, { root: content, rootMargin: '0px 0px -12% 0px' });
+  content.querySelectorAll('.op-project header, .op-project .meta, .op-project .ph, .op-project .body').forEach((el) => arrive.observe(el));
 
   // active item follows natural scrolling
   content.addEventListener('scroll', () => {

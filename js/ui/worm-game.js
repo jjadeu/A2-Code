@@ -98,7 +98,7 @@ export function createWormGame({ board, showcase, root, now, onState }) {
       showcase.update(t, reduced);
     },
     /** pointer: window pixels or null. In play the snake's head is the light. */
-    draw(t, pointer) { board.draw(t, { pointer, running, body, prev, alpha: running ? Math.min(1, acc / step) : 1, apple, appleT, idle: !running && !over, over }); },
+    draw(t, pointer, grow, rise) { board.draw(t, { grow, rise, pointer, running, body, prev, alpha: running ? Math.min(1, acc / step) : 1, apple, appleT, idle: !running && !over, over }); },
     /** The window changed size while no game is running: re-centre the snake. */
     relayout() { if (!running && !over) lay('right'); },
     onKey(e) {

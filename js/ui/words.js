@@ -112,7 +112,7 @@ export function createWords({ layer, svg, popup, about, onBusy }) {
         // whatever the screen shape, a word never leaves the viewport
         const mx = Math.min(96, window.innerWidth * 0.17);
         s.x = Math.min(window.innerWidth - mx, Math.max(mx, s.x));
-        s.y = Math.min(window.innerHeight - 110, Math.max(96, s.y));
+        s.y = Math.min(window.innerHeight - 110, Math.max(128, s.y));
         w.sx = s.x; w.sy = s.y;
         const depth = Math.max(0.65, Math.min(1.15, 1.2 - (s.z - 0.92) * 6));
         w.el.style.transform = `translate(${s.x}px, ${s.y}px) translate(-50%, -50%) scale(${depth.toFixed(3)})`;

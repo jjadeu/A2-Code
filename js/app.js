@@ -1,10 +1,11 @@
 // App shell: one renderer, one camera, one sculpture made of dots and lines.
-// Tree and Stone are viewpoints of that sculpture. Canopy is a second space behind
-// it: the camera flies through the crown and comes out in front of one branch.
-// Moss is the exception: the camera sinks into the moss, the 3D view dissolves and a flat 2D
-// drawing (the snake game) takes its place.
+// Tree, Stone, Canopy and Works are viewpoints of that sculpture. Moss is the
+// exception: on the way there everything drops onto one line, and out of that same
+// line grows the flat 2D drawing (the snake game). Leaving, it happens in reverse.
+// On the first visit the sculpture assembles itself from dust (see "The opening").
 import * as THREE from 'three';
-import { createEcosystem, OID } from './scenes/ecosystem.js';
+import { createEcosystem, OPENING } from './scenes/ecosystem.js';
+import { SETTLED } from './core/form.js';
 import { createBackground } from './scenes/background.js';
 import { initTheme } from './ui/theme.js';
 import { createWords } from './ui/words.js';
@@ -12,6 +13,8 @@ import { createMossBoard } from './scenes/moss.js';
 import { createWormGame } from './ui/worm-game.js';
 import { createShowcase } from './ui/showcase.js';
 import { createWorksPage } from './ui/works-page.js';
+import { createCursor } from './ui/cursor.js';
+import { lines, type } from './ui/text.js';
 import { about } from './data/aboutData.js';
 import { experience } from './data/experienceData.js';
 import { contact } from './data/contactData.js';
@@ -65,8 +68,7 @@ let state = 'main';
 let camPose = null;      // live camera pose
 let detail = 0;          // 0 overview, 1 close-up (calms the movement)
 let shown = 0;           // first-load fade in
-let formed = reduced ? 1 : 0; // first load: 0 loose particles, 1 assembled
-let flat = 0;            // 0 the 3D sculpture, 1 the flat moss drawing
+let flat = 0;            // 0 the 3D sculpture .. one line .. 1 the flat moss drawing
 let tr = null;           // active transition
 let lockUntil = 0;       // short quiet time after a transition
 let clock = 0;           // animation time: sum of frame deltas, so speed never depends on frame rate
@@ -74,6 +76,23 @@ let pending = null;      // a clicked object lighting up, just before the camera
 let glowing = null;      // objects kept lit during the first part of the journey
 let skew = 0;            // debug only: lets __a2.tick() fast-forward
 const T = () => performance.now() / 1000 + skew;
+
+// The opening: `at` runs in seconds through the timeline of ecosystem.js. It plays
+// in full once; returning visitors get it in about two seconds, and any input
+// hurries it along instead of cutting it off. Add ?intro to the address to replay.
+const SEEN = 'a2-opening-seen';
+let seen = false;
+try { seen = !!localStorage.getItem(SEEN) && !new URLSearchParams(location.search).has('intro'); } catch { /* storage can be blocked */ }
+const opening = { at: 0, rate: seen ? 4 : 1, hurry: seen ? 4 : 1, on: !reduced };
+function skipOpening() { if (opening.on) opening.hurry = 7; return opening.on; }
+function stepOpening(dt) {
+  opening.rate += (opening.hurry - opening.rate) * (1 - Math.exp(-dt * 5));
+  opening.at += dt * opening.rate;
+  if (opening.at < OPENING) return;
+  opening.on = false;
+  document.body.classList.remove('opening');
+  try { localStorage.setItem(SEEN, '1'); } catch { /* then it simply plays again */ }
+}
 
 // ---------------------------------------------------------------------------
 // Pointer state
@@ -93,7 +112,7 @@ const aspect = () => window.innerWidth / window.innerHeight;
 // after a quiet moment drifts back to the composed view.
 const orbit = { yaw: 0, pitch: 0, vYaw: 0, vPitch: 0, dragging: false, last: -9 };
 const MAX_YAW = 0.62, MAX_PITCH = 0.2;
-const canOrbit = () => !tr && !pending && (state === 'main' || state === 'stone' || state === 'canopy');
+const canOrbit = () => !opening.on && !tr && !pending && (state === 'main' || state === 'stone' || state === 'canopy');
 function orbitBy(yaw, pitch) {
   const soft = (v, d, max) => Math.min(max, Math.max(-max, v + d * (v * d > 0 ? 1 - (v / max) ** 2 : 1))); // harder to push near the limit
   orbit.yaw = soft(orbit.yaw, yaw, MAX_YAW); orbit.pitch = soft(orbit.pitch, pitch, MAX_PITCH);
@@ -136,16 +155,16 @@ function blendPose(out, a, b, e) {
 // Transitions: one continuous camera move through the same space
 // ---------------------------------------------------------------------------
 function go(to, opts = {}) {
-  if (tr || pending || to === state || T() < lockUntil) return false;
+  if (skipOpening() || hurry() || pending || to === state || T() < lockUntil) return false;
   const from = state;
   const a = { pos: camPose.pos.clone(), target: camPose.target.clone(), fov: camPose.fov };
   // longer journeys take a little longer
   const travel = a.pos.distanceTo(poseOf(to).pos);
-  const dur = reduced ? 0.7 : (opts.dur || Math.min(3.6, 1.9 + travel * 0.11));
-  tr = { from, to, t0: T(), dur, a, arc: from === 'main' || to === 'main' || inGrove(from) || inGrove(to) ? 0 : travel * 0.16, arrived: false, opts };
+  const dur = reduced ? 0.7 : (opts.dur || Math.min(3.6, 1.9 + travel * 0.11) + (to === 'moss' || from === 'moss' ? 0.9 : 0)); // the fall needs its time
+  tr = { from, to, at: 0, rate: 1, hurry: 1, dur, a, arc: from === 'main' || to === 'main' || from === 'works' || to === 'works' ? 0 : travel * 0.16, arrived: false, opts };
   orbit.yaw = orbit.pitch = orbit.vYaw = orbit.vPitch = 0; orbit.dragging = false;
   if (to === 'main') glowing = null;                    // going home: the light simply settles
-  else if (!glowing && to !== 'works') lightUp(SUBJECT[to], to === 'canopy' && !inGrove(from) ? CROWN : poseOf(to).target); // wheel, keys and arrows get the same answer as a click
+  else if (!glowing && to !== 'works') lightUp(SUBJECT[to], poseOf(to).target); // wheel, keys and arrows get the same answer as a click
   if (to === 'canopy' && from !== 'works') eco.resetBird();
   setHover(null);
   document.body.classList.add('transitioning');
@@ -154,20 +173,23 @@ function go(to, opts = {}) {
   return true;
 }
 
-const inGrove = (s) => s === 'canopy' || s === 'works';
-const CROWN = new THREE.Vector3(0.6, 5, 0.5);
+// impatience is an answer too: a click or a key on the way speeds the journey up, never cuts it
+function hurry() { if (tr && tr.at > 0.25) tr.hurry = 2.8; return !!tr; }
+const part = (a, b, x) => Math.min(1, Math.max(0, (x - a) / (b - a)));
 const span = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
 const easeInOut = (x) => x * x * x * (x * (x * 6 - 15) + 10); // smootherstep: zero speed and zero jerk at both ends
 
-function stepTransition(t) {
-  const k = Math.min(1, (t - tr.t0) / tr.dur);
+function stepTransition(t, dt) {
+  tr.rate += (tr.hurry - tr.rate) * (1 - Math.exp(-dt * 6));
+  tr.at += dt * tr.rate;
+  const k = Math.min(1, tr.at / tr.dur);
   const e = easeInOut(k);
   blendPose(camPose, tr.a, poseOf(tr.to), e);
   // between two close-ups, drift back slightly so the journey stays readable
   if (tr.arc) camPose.pos.addScaledVector(dA, Math.sin(Math.PI * e) * tr.arc);
   detail = tr.d0 === undefined ? (tr.d0 = detail) : tr.d0 + ((tr.to === 'main' ? 0 : 1) - tr.d0) * e;
   if (tr.f0 === undefined) tr.f0 = flat;
-  flat = tr.to === 'moss' ? tr.f0 + (1 - tr.f0) * span(0.42, 0.96, k) : tr.f0 * (1 - span(0, 0.5, k));
+  flat = tr.to === 'moss' ? tr.f0 + (1 - tr.f0) * part(0.24, 0.98, k) : tr.f0 * (1 - part(0, 0.74, k));
   if (k > 0.6) glowing = null; // the light fades back while we arrive
   if (!tr.arrived && k >= 0.5) { tr.arrived = true; setState(tr.to); }
   if (k >= 1) {
@@ -221,6 +243,8 @@ $('#exp-hint').textContent = coarse ? experience.hintTouch : experience.hint;
 if (coarse) $('.intro .sub').innerHTML = 'Tap the stone, the canopy or the moss.<br />Drag sideways to look around, swipe up to enter.';
 
 initTheme($('#theme-toggle'));
+['.intro h1', '.intro .sub', '#about-intro', '#about-hint', '#exp-list', '#exp-hint'].forEach((s) => lines($(s)));
+const pointerMark = createCursor();
 
 const words = createWords({
   layer: $('#words'), svg: $('#word-lines'), popup: $('#word-popup'), about,
@@ -245,7 +269,7 @@ function setHover(target) {
   document.body.classList.toggle('pointing', !!target);
   if (!target) { elLabel.classList.remove('show'); return; }
   elLabel.querySelector('.idx').textContent = target.index || '';
-  elLabel.querySelector('.name').textContent = target.label;
+  type(elLabel.querySelector('.name'), target.label, reduced);
   elLabel.classList.toggle('contact-label', target.key === 'bird');
   elLabel.classList.add('show');
 }
@@ -256,28 +280,61 @@ const cursor = { to: new THREE.Vector3(), dist: 0, node: -1 };
 const hot = eco.mats.uniforms.uHot.value; // (node, strength) slots: one coming, the others going
 const VIEW = [0, 0];
 function stepNode(dt) {
-  const on = input.inside && !tr && !pending && !orbit.dragging && state !== 'moss' && state !== 'works' && !wordsBusy;
+  const on = input.inside && !opening.on && !tr && !pending && !orbit.dragging && state !== 'moss' && state !== 'works' && !wordsBusy;
   VIEW[0] = window.innerWidth; VIEW[1] = window.innerHeight;
-  cursor.node = on ? eco.node(camera, input.client, VIEW, state === 'main' ? 40 : 64, state === 'canopy') : -1;
+  cursor.node = on ? eco.node(camera, input.client, VIEW, state === 'main' ? 40 : 64) : -1;
+  if (pending && popped >= 0) cursor.node = popped;
   let slot = hot.find((h) => h.x === cursor.node);
   if (!slot && cursor.node >= 0) { slot = hot.reduce((a, b) => (b.y < a.y ? b : a)); slot.set(cursor.node, 0); }
-  for (const h of hot) h.y += ((h === slot ? 1 : 0) - h.y) * (1 - Math.exp(-dt * (h === slot ? 14 : 6)));
+  // clicked, the dot itself answers first: it swells once, then the light leaves it
+  const swell = pending ? 1.5 * Math.sin(Math.PI * part(0, 0.34, clock - pending.t0)) : 0;
+  for (const h of hot) h.y += ((h === slot ? 1 + swell : 0) - h.y) * (1 - Math.exp(-dt * (h === slot ? 14 : 6)));
+}
+
+// A fast pointer drags the air along: the tree bends that way and swings back on
+// a soft spring. The roots hold, the tips give most, each one a little differently.
+const gust = eco.mats.uniforms.uGust.value, gustV = new THREE.Vector3(), push = new THREE.Vector3(), was = { x: 0, y: 0, ok: false };
+function stepGust(dt) {
+  const { x, y } = input.pointer, free = input.inside && !coarse && !reduced && !orbit.dragging && !tr && !opening.on;
+  push.set(0, 0, 0);
+  if (free && was.ok && dt > 0) push.set(x - was.x, (y - was.y) * 0.5, 0).divideScalar(dt).clampLength(0, 4).multiplyScalar(1.1 * (1 - 0.45 * detail)).applyQuaternion(camera.quaternion);
+  was.x = x; was.y = y; was.ok = free;
+  gustV.addScaledVector(push, dt).addScaledVector(gust, -30 * dt).multiplyScalar(Math.exp(-dt * 4.2));
+  gust.addScaledVector(gustV, dt).clampLength(0, 0.3);
+}
+
+// Left alone, the sculpture stays alive: every few seconds one dot lets go,
+// wanders a little with its lines, and returns.
+const stray = eco.mats.uniforms.uStray.value, wander = { t0: 4, next: 0 };
+function stepStray() {
+  const k = (clock - wander.t0) / 3.4;
+  stray.y = k > 0 && k < 1 ? Math.sin(Math.PI * k) ** 2 : 0;
+  if (k < 1) return;
+  if (!wander.next) wander.next = clock + 2.5 + Math.random() * 3;
+  if (clock < wander.next || opening.on || tr || reduced || state === 'moss' || state === 'works') return;
+  for (let i = 0; i < 24; i++) {
+    const n = eco.nodes[Math.floor(Math.random() * eco.nodes.length)];
+    proj.set(...n.p).project(camera);
+    if (Math.abs(proj.x) > 0.8 || Math.abs(proj.y) > 0.8 || proj.z > 1 || n.id === cursor.node) continue;
+    stray.set(n.id, 0); wander.t0 = clock; wander.next = 0;
+    return;
+  }
 }
 let pickedAt = -9;
 
 function pick() {
   if (labelHover && hovered?.key === 'bird') return;
-  if (tr || pending || !input.inside || state === 'moss') return setHover(null);
+  if (opening.on || tr || pending || !input.inside || state === 'moss') return setHover(null);
   pickedAt = T();
   ndc.set((input.client.x / window.innerWidth) * 2 - 1, -(input.client.y / window.innerHeight) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
-  const s = eco.surface(raycaster.ray, state === 'canopy');
+  const s = eco.surface(raycaster.ray);
   if (s) { cursor.to.copy(s.point); cursor.dist = s.dist; }
   else raycaster.ray.at(cursor.dist || camera.position.distanceTo(camPose.target), cursor.to); // keep the last depth: no jump at an outline
   if (!input.onCanvas || wordsBusy || orbit.dragging) return setHover(null); // lit, but not a target
   if (state === 'main') return setHover(s ? eco.targets.main.find((x) => x.key === s.key) : null);
   if (state !== 'canopy') return setHover(null);
-  const { birdTarget } = eco.grove, h = raycaster.intersectObjects(birdTarget.meshes, false)[0];
+  const { birdTarget } = eco, h = raycaster.intersectObjects(birdTarget.meshes, false)[0];
   setHover(h && (!s || h.distance < s.dist + 0.4) ? birdTarget : s?.tag || null);
 }
 
@@ -285,15 +342,17 @@ function pick() {
 // camera leaves while the light is still travelling, so both read as one gesture.
 const wave = { at: new THREE.Vector3(), view: new THREE.Vector3(), r: 0, t0: -9 };
 const LEAD = 0.6, SPREAD = 1.3;
-const SUBJECT = { ...Object.fromEntries(eco.targets.main.map((x) => [x.key, x.oids])), canopy: [OID.CANOPY, OID.TRUNK, OID.BRANCH] };
+const SUBJECT = Object.fromEntries(eco.targets.main.map((x) => [x.key, x.oids]));
 function lightUp(oids, at) { glowing = oids; wave.at.copy(at); wave.r = 0; wave.t0 = clock; }
+let popped = -1;
 function ignite(target, then) {
+  popped = cursor.node >= 0 ? cursor.node : eco.node(camera, input.client, VIEW, 140); // the nearest dot, if none is lit
   lightUp(target.oids, cursor.to);
   pending = { t0: clock, then };
 }
 
 function activate(target) {
-  if (!target || tr || pending || T() < lockUntil) return;
+  if (!target || opening.on || tr || pending || T() < lockUntil) return;
   const t = T();
   if (state === 'main') return ignite(target, () => go(target.key));
   if (state === 'canopy') {
@@ -314,7 +373,7 @@ window.addEventListener('pointermove', (e) => {
   input.onCanvas = e.target === canvas || downAt !== null;
   input.pointer.set((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
   input.lastMove = T();
-  elLabel.style.transform = `translate(${e.clientX + 16}px, ${e.clientY + 14}px)`;
+  elLabel.style.transform = `translate(${Math.max(8, Math.min(e.clientX + 16, window.innerWidth - elLabel.offsetWidth - 8))}px, ${e.clientY + 14}px)`; // never past the edge
   if (!downAt) return;
   if (!orbit.dragging && canOrbit() && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 8) {
     orbit.dragging = true; downAt.px = e.clientX; downAt.py = e.clientY; downAt.t = T();
@@ -335,7 +394,7 @@ window.addEventListener('blur', pointerGone);
 elLabel.addEventListener('pointerenter', () => { labelHover = true; });
 elLabel.addEventListener('pointerleave', () => { labelHover = false; });
 canvas.addEventListener('pointerdown', (e) => {
-  if (!e.isPrimary) return;
+  if (!e.isPrimary || skipOpening() || hurry()) return;
   downAt = { x: e.clientX, y: e.clientY };
   orbit.vYaw = orbit.vPitch = 0;
   input.client.x = e.clientX; input.client.y = e.clientY; input.inside = input.onCanvas = true;
@@ -368,6 +427,7 @@ window.addEventListener('wheel', (e) => {
   if (state === 'works') return; // native scrolling inside the works page
   e.preventDefault();
   const t = T();
+  if (skipOpening()) return;
   if (tr || t < lockUntil) { wheelAcc = 0; wheelLast = t; return; }
   if (t - wheelLast > 0.25) wheelAcc = 0;
   wheelLast = t;
@@ -401,7 +461,9 @@ canvas.addEventListener('touchend', (e) => {
 });
 
 window.addEventListener('keydown', (e) => {
-  if (state === 'moss' && !tr && game.onKey(e)) { e.preventDefault(); return; }
+  if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key !== 'Tab' && e.key !== 'Shift' && skipOpening()) return;
+  if (hurry()) { if (e.key.startsWith('Arrow') || e.key === ' ') e.preventDefault(); return; }
+  if (state === 'moss' && game.onKey(e)) { e.preventDefault(); return; }
   if (e.target.closest?.('input, textarea')) return;
   if (e.key === 'Escape') {
     if (state === 'works') go('canopy');
@@ -444,7 +506,9 @@ function resize() {
 window.addEventListener('resize', resize);
 resize();
 
-camPose = poseOf('main');
+camPose = poseOf(opening.on ? 'opening' : 'main');
+document.body.classList.toggle('opening', opening.on);
+$('#skip').addEventListener('click', skipOpening);
 setState('main');
 let last = T();
 const proj = new THREE.Vector3(), centre = new THREE.Vector2();
@@ -459,15 +523,20 @@ function step() {
   input.aim.copy(input.inside && !coarse ? input.pointer : centre);
   input.smooth.lerp(input.aim, 1 - Math.exp(-dt * 2.4));
   stepOrbit(t, dt);
+  stepGust(dt); stepStray();
 
   // camera
-  if (tr) stepTransition(t);
+  if (opening.on) {
+    stepOpening(dt);
+    blendPose(camPose, poseOf('opening'), poseOf('main'), easeInOut(Math.min(1, opening.at / OPENING)));
+  } else if (tr) stepTransition(t, dt);
   else blendPose(camPose, camPose, poseOf(state), 1 - Math.exp(-dt * (orbit.dragging ? 12 : 4)));
   camera.position.copy(camPose.pos);
   camera.lookAt(camPose.target);
   camera.fov = camPose.fov;
   camera.updateProjectionMatrix();
 
+  pointerMark.update(dt, !tr && !pending && !opening.on && (!!hovered || (state === 'moss' && !game.running && input.onCanvas)), reduced);
   if (!tr && input.inside && (t - input.lastMove < 0.1 || t - pickedAt > 0.2)) pick();
   if (pending && clock - pending.t0 > LEAD * (reduced ? 0.3 : 1)) { const { then } = pending; pending = null; then(); }
 
@@ -475,16 +544,17 @@ function step() {
   world.updateMatrixWorld(); camera.updateMatrixWorld();
   shown = Math.min(1, shown + dt / (reduced ? 0.2 : 2.2));
 
-  formed = Math.min(1, formed + dt / 3.4);
-
   const px = renderer.domElement.height * 0.004;
   const camDist = camera.position.distanceTo(camPose.target);
   const u = eco.mats.uniforms;
   u.uTime.value = clock;
   u.uFloat.value = reduced ? 0.15 : 1 - 0.5 * detail; // closer up, the same movement would look larger
-  eco.travel(camera.position.z, shown * shown * (1 - span(0, 0.7, flat)));
+  u.uAlpha.value = (opening.on ? 1 : shown * shown) * (1 - (reduced ? span(0, 0.7, flat) : span(0.56, 0.7, flat)));
+  eco.model.visible = flat < 0.7;
+  u.uSeal.value = reduced ? 0 : part(0, 0.6, flat);
+  u.uSealY.value = -1 + (2 * board.EARTH) / window.innerHeight; // the very line the moss grows from
   u.uPx.value = px;
-  u.uForm.value = formed;
+  u.uForm.value = opening.on ? opening.at : SETTLED;
   u.uFocus.value = camDist;
 
   stepNode(dt);
@@ -506,9 +576,9 @@ function step() {
   air.uCam.value.copy(camera.position);
   game.update(t, dt, reduced);
   if (flat > 0) {
-    const o = span(0.35, 1, flat);
+    const o = reduced ? span(0.35, 1, flat) : span(0.5, 0.6, flat);
     boardEl.style.opacity = showcaseEl.style.opacity = o.toFixed(3);
-    game.draw(t, input.inside ? input.client : null);
+    game.draw(t, input.inside ? input.client : null, reduced ? 1 : grown(part(0.62, 1, flat)), reduced ? 1 : part(0.6, 1, flat));
   } else if (boardEl.style.opacity !== '0') { boardEl.style.opacity = showcaseEl.style.opacity = '0'; showcase.clear(); }
   if (state === 'stone' && !tr) {
     words.update(t, (v) => {
@@ -517,13 +587,15 @@ function step() {
     }, reduced, Math.min(1, Math.max(0.5, aspect() / 1.2)));
   }
   if (hovered?.anchor && state === 'canopy') {
-    eco.grove.group.localToWorld(proj.copy(hovered.anchor)).project(camera);
+    eco.model.localToWorld(proj.copy(hovered.anchor)).project(camera);
     elLabel.style.transform = `translate(${(proj.x * 0.5 + 0.5) * window.innerWidth}px, ${(-proj.y * 0.5 + 0.5) * window.innerHeight}px) translate(-50%, -100%)`;
   }
 
   // once the flat drawing has taken over, the (now empty) 3D view needs no frames
   if (flat < 1 || tr) renderer.render(world, camera);
 }
+// up out of the line, a little too far, and settling
+const grown = (x) => 1 + 2.2 * (x - 1) ** 3 + 1.2 * (x - 1) ** 2;
 let lastFrame = 0;
 function frame(now) {
   watchPace((now - lastFrame) / 1000); lastFrame = now;
@@ -535,4 +607,4 @@ requestAnimationFrame(frame);
 // expose a tiny debug handle
 window.__a2 = {
   tick(sec) { for (let i = 0; i < sec * 60; i++) { skew += 1 / 60; step(); } },
-  go, eco, cursor, get pending() { return !!pending; }, background, game, board, showcase, camera, get flat() { return flat; }, get state() { return state; }, get moving() { return !!tr; } };
+  opening, go, eco, cursor, get pending() { return !!pending; }, background, game, board, showcase, camera, get flat() { return flat; }, get state() { return state; }, get moving() { return !!tr; } };

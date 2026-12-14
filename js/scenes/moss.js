@@ -1,6 +1,8 @@
 // MOSS: a flat drawing, not a place in 3D. Everything here is plotted straight
 // onto a 2D canvas in screen pixels: no camera, no depth, no rotation.
-// It shares the site's vocabulary (dots joined by thin lines, one ink).
+// It shares the site's vocabulary (dots, thin lines, one ink). Snake and apple are
+// pixel art: every board cell holds N x N dots, and the two are drawn by switching
+// those dots on, so they always sit on the same grid and step along it.
 import { makeRand } from '../core/rand.js';
 
 const TAU = Math.PI * 2;
@@ -11,6 +13,8 @@ export function createMossBoard(canvas) {
   let W = 0, H = 0, dpr = 1, theme = null, locked = false;
   const grid = { cols: 20, rows: 12, cell: 30, x: 0, y: 0 };
   const bursts = [], air = [];
+  const EARTH = 22;        // the line everything falls onto and the moss grows from, px above the bottom edge
+  let mounds = [];         // { rim, core, k } of every moss mound
   let knots = [], at0 = 0; // knots: the moss vertices, { x, y, to: [neighbours], on }
 
   const light = () => document.documentElement.dataset.theme === 'light';
@@ -28,7 +32,7 @@ export function createMossBoard(canvas) {
     const top = small ? 118 : 108, bottom = small ? 252 : 100;
     const w = W - side * 2, h = Math.max(160, H - top - bottom);
     if (!locked) {
-      const c = Math.max(20, Math.min(40, Math.min(w, h) / (small ? 15 : 15.5)));
+      const c = Math.max(22, Math.min(44, Math.min(w, h) / (small ? 12.5 : 14)));
       grid.cols = Math.max(10, Math.floor(w / c)); grid.rows = Math.max(7, Math.floor(h / c));
     }
     // during a game the number of cells is fixed; only their size follows the window
@@ -45,7 +49,7 @@ export function createMossBoard(canvas) {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, W, H);
     // free dots, unconnected, each with its own slow course
-    air.length = 0; knots = [];
+    air.length = 0; knots = []; mounds = [];
     const n = Math.round((W * H) / 6500);
     for (let i = 0; i < n; i++) { const d = r() ** 2, a = r() * TAU; air.push([r() * W, r() * H, Math.cos(a) * (1 + 4 * d), Math.sin(a) * (1 + 4 * d), 0.5 + 0.9 * d, 0.1 + 0.28 * d]); }
     // board corners
@@ -64,12 +68,23 @@ export function createMossBoard(canvas) {
       knots.push(...K.values());
       rim.forEach((p, i) => { if (i) thread(rim[i - 1], p); thread(p, core[i > k / 2 ? 1 : 0]); });
       thread(core[0], core[1]);
-      g.strokeStyle = ink(0.26); path(g, rim); g.stroke();
-      g.strokeStyle = ink(0.12);
-      rim.forEach((p, i) => { path(g, [p, core[i > k / 2 ? 1 : 0]]); g.stroke(); });
-      path(g, core); g.stroke();
-      for (const p of [...rim, ...core]) { g.fillStyle = ink(0.5); dot(g, p[0], p[1], 1.1); }
+      mounds.push({ rim, core, k });
       mx += w * r.range(0.55, 0.95);
+    }
+  }
+
+  /** grow 0: one straight line · 1: the mounds. Same dots, same lines. */
+  function drawMoss(g, grow) {
+    const y0 = H - EARTH, flat = (p) => [p[0], y0 + (p[1] - y0) * grow];
+    g.lineWidth = 1;
+    for (const m of mounds) {
+      const rim = m.rim.map(flat), core = m.core.map(flat);
+      g.strokeStyle = ink(0.26 + 0.5 * Math.max(0, 1 - grow * 2)); path(g, rim); g.stroke();
+      g.strokeStyle = ink(0.12);
+      rim.forEach((p, i) => { path(g, [p, core[i > m.k / 2 ? 1 : 0]]); g.stroke(); });
+      path(g, core); g.stroke();
+      g.fillStyle = ink(0.5);
+      for (const p of [...rim, ...core]) dot(g, p[0], p[1], 1.1);
     }
   }
 
@@ -83,100 +98,103 @@ export function createMossBoard(canvas) {
     for (const k of knots) {
       k.on += ((k === best ? 1 : 0) - k.on) * (1 - Math.exp(-dt * (k === best ? 14 : 6)));
       if (k.on < 0.01) continue;
-      g.strokeStyle = ink(0.9 * k.on); g.fillStyle = ink(k.on);
-      for (const q of k.to) { g.beginPath(); g.moveTo(k.x, k.y); g.lineTo(q[0], q[1]); g.stroke(); }
+      g.strokeStyle = ink(0.9); g.fillStyle = ink(k.on); // the light runs out of the dot along its lines
+      for (const q of k.to) { g.beginPath(); g.moveTo(k.x, k.y); g.lineTo(k.x + (q[0] - k.x) * k.on, k.y + (q[1] - k.y) * k.on); g.stroke(); }
       dot(g, k.x, k.y, 1.1 + 1.5 * k.on);
     }
   }
 
-  // ---- snake: a flat truss between two contour lines --------------------------
+  // ---- pixel art ------------------------------------------------------------
   const px = (c) => [grid.x + (c[0] + 0.5) * grid.cell, grid.y + (c[1] + 0.5) * grid.cell];
-  function snakePoints(body, prev, alpha, t, idle) {
+  const N = 6; // dots per cell side
+  // lit dots of this frame: key → [column, row, weight 0..1 (size), tone 0..1, dx, dy]
+  const lit = new Map();
+  function put(i, j, w, a, dx = 0, dy = 0) {
+    const W6 = grid.cols * N, H6 = grid.rows * N;
+    i = ((i % W6) + W6) % W6; j = ((j % H6) + H6) % H6; // out one side, in the other
+    lit.set(j * W6 + i, [i, j, w, a, dx, dy]);
+  }
+  let risen = 1; // 0..1 while the board opens: the pixels fly up out of the line, the head first
+  function flush(alpha = 1) {
+    const p = grid.cell / N, earth = H - EARTH;
+    const at = (d) => {
+      const x = grid.x + (d[0] + 0.5 + d[4]) * p, y = grid.y + (d[1] + 0.5 + d[5]) * p;
+      if (risen >= 1) return [x, y];
+      const late = 0.45 * (1 - d[0] / (grid.cols * N)) + 0.12 * ((d[0] * 7 + d[1] * 13) % 5) / 5, u = 1 - Math.min(1, Math.max(0, (risen - late) / 0.43));
+      return [x, earth + (y - earth) * (1 - u * u * u)];
+    };
+    // paper first: it keeps the dots apart from a project image behind them
+    ctx.fillStyle = paper(0.94);
+    for (const d of lit.values()) { const [x, y] = at(d); dot(ctx, x, y, p * 1.15); }
+    for (const d of lit.values()) { const [x, y] = at(d); ctx.fillStyle = ink(d[3] * alpha); dot(ctx, x, y, Math.max(0.7, p * 0.42 * d[2])); }
+    lit.clear();
+  }
+
+  // Seen from above, looking right. # bright, + softer, o eye (an empty dot).
+  const HEAD = ['.###...', '###o##.', '#######', '#######', '###o##.', '.###...'];
+  function drawSnake(body, prev, alpha, t, idle, over) {
     const { cols, rows } = grid;
-    // unwrap: neighbours are always one cell apart, even across an edge
     const near = (c, ref) => [c[0] + cols * Math.round((ref[0] - c[0]) / cols), c[1] + rows * Math.round((ref[1] - c[1]) / rows)];
+    // the path from head to tail in dots; it advances in whole dots, never between them
+    const step = Math.round(alpha * N), mid = (c) => [c[0] * N + N / 2, c[1] * N + N / 2];
     const un = [body[0]];
     for (let i = 1; i < body.length; i++) un.push(near(body[i], un[i - 1]));
-    const mix = (a, b) => [a[0] + (b[0] - a[0]) * alpha, a[1] + (b[1] - a[1]) * alpha];
-    const line = [mix(near(prev[0], un[0]), un[0]), ...un.slice(1), mix(near(prev[prev.length - 1], un[un.length - 1]), un[un.length - 1])];
-    const seg = [0];
-    for (let i = 1; i < line.length; i++) seg.push(seg[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]));
-    const len = seg[seg.length - 1];
-    const at = (s) => {
-      s = Math.max(0, Math.min(len, s));
-      let i = 1; while (i < line.length - 1 && seg[i] < s) i++;
-      const d = seg[i] - seg[i - 1] || 1, k = (s - seg[i - 1]) / d;
-      return [line[i - 1][0] + (line[i][0] - line[i - 1][0]) * k, line[i - 1][1] + (line[i][1] - line[i - 1][1]) * k];
-    };
-    const soft = (s) => { const a = at(s - 0.32), b = at(s), c = at(s + 0.32); return [(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3]; };
-    const out = [], n = Math.max(6, Math.round(len / 0.36));
-    for (let i = 0; i <= n; i++) {
-      const s = (i / n) * len, p = soft(s), a = soft(s - 0.15), b = soft(s + 0.15);
-      let dx = a[0] - b[0], dy = a[1] - b[1]; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
-      const wave = idle ? Math.sin(t * 2.4 - s * 1.5) * 0.13 * Math.min(1, s) : 0;
-      out.push({ p: px([p[0] - dy * wave, p[1] + dx * wave]), dx, dy, u: i / n });
+    const slide = (from, to) => { const a = mid(near(from, to)), b = mid(to); return [a[0] + ((b[0] - a[0]) * step) / N, a[1] + ((b[1] - a[1]) * step) / N]; };
+    const line = [slide(prev[0], un[0]), ...un.slice(1).map(mid), slide(prev[prev.length - 1], un[un.length - 1])];
+    const spine = []; // [x, y, dirX, dirY] one entry per dot of length
+    for (let i = 1; i < line.length; i++) {
+      const [ax, ay] = line[i - 1], [bx, by] = line[i], n = Math.round(Math.abs(bx - ax) + Math.abs(by - ay));
+      if (n) for (let k = 0; k < n; k++) spine.push([ax + ((bx - ax) * k) / n, ay + ((by - ay) * k) / n, Math.sign(ax - bx), Math.sign(ay - by)]);
     }
-    return out;
+    const len = spine.length, a = over ? 0.45 : 1;
+    const bob = (s) => (idle ? Math.round(Math.sin(t * 2.6 - s * 0.26) * Math.min(1, s / 8)) : 0);
+    for (let s = len - 1; s >= 3; s--) {
+      const [x, y, dx, dy] = spine[s], left = len - s, half = left < 5 ? 0.5 : 1.5, b = bob(s);
+      for (let q = -half; q <= half; q++) {
+        const edge = Math.abs(q) > 1, band = s % 8 < 2; // two soft rows every eight: scales
+        put(Math.floor(x - dy * q), Math.floor(y + dx * (q + b)), edge ? 1 : band ? 0.45 : 0.82, (edge ? 1 : band ? 0.4 : 0.72));
+      }
+    }
+    const [hx, hy, dx, dy] = spine[0] || [...line[0], 1, 0];
+    const turn = (u, v) => [Math.floor(hx + dx * u - dy * v), Math.floor(hy + dy * u + dx * v)]; // u ahead, v to the side
+    HEAD.forEach((row, j) => [...row].forEach((c, i) => {
+      if (c === '.') return;
+      const [x, y] = turn(i - 3, j - 2.5);
+      if (c === 'o') put(x, y, 0, 0); else put(x, y, c === '#' ? 1.04 : 0.6, c === '#' ? 1 : 0.5);
+    }));
+    if (!over && Math.sin(t * 3.1) > 0.82) for (const [u, v] of [[4, -0.5], [5, 0.5], [6, -0.5], [6, 1.5]]) put(...turn(u, v), 0.6, 0.85); // tongue
+    flush(a);
   }
 
-  function drawSnake(S, t, over) {
-    const c = grid.cell, g = ctx, L = [], R = [];
-    S.forEach(({ p, dx, dy, u }, i) => {
-      if (!i) return;
-      const w = c * 0.29 * Math.min(1, 0.72 + i * 0.12) * Math.min(1, (1 - u) * 3.2 + 0.05);
-      L.push([p[0] + dy * w, p[1] - dx * w]); R.push([p[0] - dy * w, p[1] + dx * w]);
-    });
-    const a = over ? 0.45 : 1, hd = S[0], f = (q, s) => [hd.p[0] + hd.dx * c * q - hd.dy * c * s, hd.p[1] + hd.dy * c * q + hd.dx * c * s];
-    const head = [f(0.5, 0), f(0.3, 0.24), f(-0.06, 0.34), L.length ? R[0] : f(-0.3, 0.2), L.length ? L[0] : f(-0.3, -0.2), f(-0.06, -0.34), f(0.3, -0.24)];
-    // an opaque body keeps the drawing legible in front of any project image
-    // and a rim of the same paper cuts it out of the picture
-    g.fillStyle = paper(0.94); g.strokeStyle = paper(0.94); g.lineWidth = 7;
-    path(g, [...L, ...R.slice().reverse()], true); g.stroke(); g.fill();
-    path(g, head, true); g.stroke(); g.fill();
-    g.lineWidth = 0.8; g.strokeStyle = ink(0.4 * a);
-    for (let i = 0; i < L.length - 1; i++) { path(g, i % 2 ? [L[i], R[i + 1]] : [R[i], L[i + 1]]); g.stroke(); }
-    g.lineWidth = 1.2; g.strokeStyle = ink(0.9 * a);
-    path(g, L); g.stroke(); path(g, R); g.stroke();
-    path(g, head, true); g.stroke();
-    g.strokeStyle = ink(0.4 * a); g.lineWidth = 0.8;
-    path(g, [head[2], f(0.12, 0), head[5]]); g.stroke(); path(g, [f(0.12, 0), head[0]]); g.stroke();
-    g.fillStyle = ink(a);
-    for (let i = 0; i < L.length; i++) { const q = i % 2 ? L[i] : R[i]; dot(g, q[0], q[1], 1.7); }
-    for (const p of head) dot(g, p[0], p[1], 1.9);
-    for (const s of [-1, 1]) { const e = f(0.14, s * 0.16); dot(g, e[0], e[1], Math.max(2, c * 0.07)); }
-    // tongue flicks now and then
-    const k = Math.max(0, Math.sin(t * 3.1)) ** 6;
-    if (k > 0.05 && !over) {
-      g.lineWidth = 1; g.strokeStyle = ink(0.9);
-      const q = 0.5 + 0.22 * k;
-      path(g, [f(0.5, 0), f(q, 0)]); g.stroke(); path(g, [f(q + 0.1 * k, 0.07), f(q, 0), f(q + 0.1 * k, -0.07)]); g.stroke();
-    }
-  }
-
-  // ---- apple: an eight-sided outline, a stem and a leaf -----------------------
-  const APPLE = [[0, -0.2], [0.2, -0.3], [0.35, -0.1], [0.3, 0.17], [0.13, 0.34], [-0.13, 0.34], [-0.3, 0.17], [-0.35, -0.1], [-0.2, -0.3]];
+  // a round fruit, lit from the upper left: dots shrink towards the shadow
+  const APPLE = ['....#...', '...#.##.', '.##..##.', '########', '########', '########', '########', '.######.', '..####..'];
+  const fruit = [];
+  APPLE.forEach((row, j) => [...row].forEach((c, i) => {
+    if (c === '.') return;
+    const u = (i - 2.4) / 5, v = (j - 4.2) / 5, body = j > 2 || (j === 2 && c === '#');
+    const shade = body ? Math.max(0, 1 - Math.hypot(u, v) * 0.62) : 0.8, glint = (i === 1 && j === 4) || (i === 2 && j === 3);
+    const h = (i * 7.3 + j * 3.7) % 6.28;
+    fruit.push({ i: i - 1, j: j - 2, w: glint ? 0.5 : 0.5 + 0.55 * shade, a: glint ? 0.4 : 0.45 + 0.55 * shade, h });
+  }));
   function drawApple(cell, t, t0) {
-    const g = ctx, age = Math.min(1, Math.max(0, (t - t0) / 0.4)), [x, y] = px(cell);
-    const s = grid.cell * (age * (2 - age)) * (1 + Math.sin(t * 3) * 0.035);
-    const P = APPLE.map(([a, b]) => [x + a * s, y + b * s]), core = [x, y + 0.04 * s];
-    g.fillStyle = paper(0.94); g.strokeStyle = paper(0.94); g.lineWidth = 7; path(g, P, true); g.stroke(); g.fill();
-    g.lineWidth = 0.8; g.strokeStyle = ink(0.4);
-    P.forEach((p, i) => { if (i !== 1 && i !== 8) { path(g, [p, core]); g.stroke(); } });
-    g.lineWidth = 1.2; g.strokeStyle = ink(0.95); path(g, P, true); g.stroke();
-    const top = [x + 0.05 * s, y - 0.46 * s];
-    path(g, [P[0], top]); g.stroke();
-    path(g, [top, [x + 0.2 * s, y - 0.56 * s], [x + 0.34 * s, y - 0.46 * s], [x + 0.18 * s, y - 0.4 * s]], true); g.stroke();
-    g.fillStyle = ink(1);
-    for (const p of [...P, core, top]) dot(g, p[0], p[1], 1.8);
+    const age = Math.min(1, Math.max(0, (t - t0) / 0.7)), k = 1 - age, loose = k * k * k;
+    // it gathers from loose dots, then breathes very slightly
+    for (const d of fruit) put(cell[0] * N + d.i, cell[1] * N + d.j, d.w * (0.94 + 0.08 * Math.sin(t * 2.2 + d.h)) * (0.3 + 0.7 * age), d.a * age, Math.cos(d.h * 5) * 9 * loose, Math.sin(d.h * 5) * 9 * loose);
+    flush();
   }
 
+  // eaten: its dots fly apart
   function drawBursts(t) {
+    const p = grid.cell / N;
     for (let i = bursts.length - 1; i >= 0; i--) {
-      const b = bursts[i], e = (t - b.t) / 0.8;
+      const b = bursts[i], e = (t - b.t) / 0.9;
       if (e >= 1) { bursts.splice(i, 1); continue; }
-      const [x, y] = px(b.cell), k = 1 + (1 - (1 - e) ** 3) * 2.6, P = APPLE.map(([p, q]) => [x + p * grid.cell * k, y + q * grid.cell * k]);
-      ctx.strokeStyle = ink(0.5 * (1 - e)); ctx.lineWidth = 0.8; path(ctx, P, true); ctx.stroke();
-      ctx.fillStyle = ink(1 - e); for (const p of P) dot(ctx, p[0], p[1], 2);
+      const go = 1 - (1 - e) ** 3;
+      ctx.fillStyle = ink(1 - e);
+      for (const d of fruit) {
+        const ax = d.i - 2.5, ay = d.j - 2.5, k = 1 + go * (1.6 + 1.2 * Math.sin(d.h * 9));
+        dot(ctx, grid.x + (b.cell[0] * N + 3 + ax * k) * p, grid.y + (b.cell[1] * N + 3 + ay * k) * p, p * 0.42 * d.w * (1 - 0.5 * e));
+      }
     }
   }
 
@@ -187,29 +205,21 @@ export function createMossBoard(canvas) {
     lock(on) { locked = on; if (!on) resize(); },
     burst(cell, t) { bursts.push({ cell, t }); },
     clear() { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height); },
-    draw(t, { pointer, running, body, prev, alpha, apple, appleT, idle, over }) {
+    EARTH,
+    draw(t, { grow = 1, rise = 1, pointer, running, body, prev, alpha, apple, appleT, idle, over }) {
       if (theme !== document.documentElement.dataset.theme) drawStill();
       const g = ctx;
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.clearRect(0, 0, canvas.width, canvas.height);
-      g.drawImage(still, 0, 0);
+      risen = rise;
+      g.globalAlpha = rise; g.drawImage(still, 0, 0); g.globalAlpha = 1;
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const S = snakePoints(body, prev, alpha, t, idle);
+      drawMoss(g, grow);
+      if (rise < 0.02) return;
       drawLight(t, pointer && !running ? [pointer.x, pointer.y] : null);
-      g.lineJoin = g.lineCap = 'round';
       if (apple) drawApple(apple, t, appleT);
       drawBursts(t);
-      const bw = grid.cols * grid.cell, bh = grid.rows * grid.cell;
-      // leaving through one edge means entering through the opposite one: draw the
-      // snake once per side it touches, clipped to the board
-      const xs = S.map((s) => s.p[0]), ys = S.map((s) => s.p[1]), m = grid.cell * 0.8;
-      const shifts = (lo, hi, a, size) => [0, ...(lo < a + m ? [size] : []), ...(hi > a + size - m ? [-size] : [])];
-      g.save();
-      g.beginPath(); g.rect(grid.x - 1, grid.y - 1, bw + 2, bh + 2); g.clip();
-      for (const ox of shifts(Math.min(...xs), Math.max(...xs), grid.x, bw)) for (const oy of shifts(Math.min(...ys), Math.max(...ys), grid.y, bh)) {
-        g.save(); g.translate(ox, oy); drawSnake(S, t, over); g.restore();
-      }
-      g.restore();
+      drawSnake(body, prev, alpha, t, idle, over);
     },
   };
 }
