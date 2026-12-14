@@ -42,7 +42,7 @@ rebuilt per frame:
 - **Behind a solid** dots disappear and lines stay as a trace (`GHOST`).
 - **Background** (`back()` rocks, far peaks) is drawn with fewer, dimmer dots and is `mute`: the pointer ignores it.
 - **Hover** finds the one vertex under the pointer (`nodeUnder`); the shaders light that dot and the edges
-  that share its number (`uHot`). Nothing is magnified or moved.
+  that share its number (`uHot`). The light runs along those edges, out of the dot. Nothing is magnified or moved: only the camera follows the pointer.
 - **A click** is answered by that dot first: it swells once, then the light leaves it.
 - **One line joins 3D and 2D**: going to Moss, every vertex falls onto a line near the bottom (`uSeal`,
   `fallen()`), the moss and the snake rise out of the same line (`grow`, `rise` in `moss.js`); leaving is the reverse.

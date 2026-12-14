@@ -14,7 +14,8 @@
 // Solids hide what is behind them: hidden dots are gone, hidden edges stay as a
 // trace (a second, very faint pass), enough to give the forms volume.
 // On top of that come two kinds of light:
-//   a node      the ONE vertex under the pointer, and only the edges that meet in it,
+//   a node      the ONE vertex under the pointer, and only the edges that meet in it;
+//               along those the light runs outwards from the vertex,
 //   a wave      spreads from a click over the whole clicked object.
 // Movement (a slow shared flow, a tiny drift per vertex) also lives in the vertex shader, and so does the fall onto one line
 // (uSeal) that joins the 3D view to the flat moss. A vertex and the ends of its edges carry the same phase, so
@@ -200,7 +201,9 @@ export function makeMaterials(shared = null) {
       attribute float str;
       attribute vec3 nA, nB;
       attribute vec2 ends;                // the two nodes this edge joins
-      varying float vA;
+      attribute float side;               // which of them this vertex is: 0 or 1
+      varying float vA, vFull, vAlong;
+      varying vec2 vHot;
       void main() {
         vec4 mv = modelViewMatrix * vec4(moved(position), 1.0);
         float k = fallen(mv), PASS = pass(k);
@@ -212,15 +215,21 @@ export function makeMaterials(shared = null) {
         // silhouettes keep a little more presence, so a form never dissolves entirely
         float rest = show * uRest * uLine * w * mix(vis, 1.0, contour * 0.3) * lightOn(nA + nB) * atmosphere(air(depth)) * quiet();
         float full = show * (0.3 + 0.45 * w);
-        vA = mix(mix(rest, full, clamp(lit(mv.xyz), 0.0, 1.0)), show * 0.95, min(1.0, max(hot(ends.x), hot(ends.y)))) * (1.0 - 0.75 * k);
+        vA = mix(rest, full, clamp(lit(mv.xyz), 0.0, 1.0)) * (1.0 - 0.75 * k);
+        vFull = show * 0.95; vAlong = side; vHot = vec2(hot(ends.x), hot(ends.y));
         gl_Position = place(mv, depth, k);
       }
     `,
+    // under the pointer a line is not switched on: light runs along it, out of
+    // the hovered dot, and runs back into it afterwards
     fragmentShader: /* glsl */ `
-      varying float vA;
+      varying float vA, vFull, vAlong;
+      varying vec2 vHot;
+      float reach(float h, float at) { return h < 0.01 ? 0.0 : 1.0 - smoothstep(h * 1.12 - 0.12, h * 1.12, at); }
       void main() {
-        if (vA < 0.004) discard;
-        gl_FragColor = vec4(vec3(1.0), vA);
+        float a = mix(vA, vFull, max(reach(vHot.x, vAlong), reach(vHot.y, 1.0 - vAlong)));
+        if (a < 0.004) discard;
+        gl_FragColor = vec4(vec3(1.0), a);
       }
     `,
   });
@@ -283,7 +292,7 @@ export class Form {
     this.D = { position: [], tone: [], size: [], oid: [], sway: [], vis: [], drift: [], born: [], nA: [], node: [] };
     this.ids = new Map();  // position → node
     this.nodes = [];       // what the pointer can find: { id, p, n, phase, loose, sway }
-    this.E = { position: [], tone: [], str: [], oid: [], sway: [], vis: [], drift: [], born: [], nA: [], nB: [], ends: [] };
+    this.E = { position: [], tone: [], str: [], oid: [], sway: [], vis: [], drift: [], born: [], nA: [], nB: [], ends: [], side: [] };
   }
   get dots() { return this.D.tone.length; }
   get edges() { return this.E.tone.length / 2; }
@@ -309,7 +318,7 @@ export class Form {
     const E = this.E, i = this.node(a), j = this.node(b), sa = level(born, a), sb = level(born, b), late = Math.max(sa, sb);
     w *= 0.72 + 0.5 * ((hash(a) * 31.7 + hash(b) * 31.7) % 1); // lines differ too
     E.born.push(sa, late, sb, late);
-    E.position.push(a[0], a[1], a[2], b[0], b[1], b[2]); E.ends.push(i, j, i, j);
+    E.position.push(a[0], a[1], a[2], b[0], b[1], b[2]); E.ends.push(i, j, i, j); E.side.push(0, 1);
     E.nA.push(nA[0], nA[1], nA[2], nA[0], nA[1], nA[2]); E.nB.push(nB[0], nB[1], nB[2], nB[0], nB[1], nB[2]);
     E.tone.push(w, w); E.str.push(str, str); E.oid.push(oid, oid); E.sway.push(sway, sway);
     E.vis.push(level(vis, a), level(vis, b)); E.drift.push(hash(a) * 6.283, loose, hash(b) * 6.283, loose);

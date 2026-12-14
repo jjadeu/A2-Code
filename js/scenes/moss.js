@@ -97,8 +97,8 @@ export function createMossBoard(canvas) {
     for (const k of knots) {
       k.on += ((k === best ? 1 : 0) - k.on) * (1 - Math.exp(-dt * (k === best ? 14 : 6)));
       if (k.on < 0.01) continue;
-      g.strokeStyle = ink(0.9 * k.on); g.fillStyle = ink(k.on);
-      for (const q of k.to) { g.beginPath(); g.moveTo(k.x, k.y); g.lineTo(q[0], q[1]); g.stroke(); }
+      g.strokeStyle = ink(0.9); g.fillStyle = ink(k.on); // the light runs out of the dot along its lines
+      for (const q of k.to) { g.beginPath(); g.moveTo(k.x, k.y); g.lineTo(k.x + (q[0] - k.x) * k.on, k.y + (q[1] - k.y) * k.on); g.stroke(); }
       dot(g, k.x, k.y, 1.1 + 1.5 * k.on);
     }
   }
