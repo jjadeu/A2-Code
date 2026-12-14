@@ -2,12 +2,12 @@
    Tokens. Dark is default; [data-theme="light"] swaps everything.
 --------------------------------------------------------------------------- */
 :root {
-  --bg: #050505;
+  --bg: #000000;
   --fg: #ececec;
   --muted: #7a7a7a;
   --faint: #2a2a2a;
   --line: rgba(236, 236, 236, 0.5);
-  --panel: rgba(5, 5, 5, 0.72);
+  --panel: rgba(0, 0, 0, 0.78);
   --ph: #ff0000;            /* project image placeholder (always red) */
   --gutter: clamp(16px, 3vw, 40px);
   --ease: cubic-bezier(0.65, 0, 0.35, 1);
@@ -15,12 +15,12 @@
   color-scheme: dark;
 }
 :root[data-theme="light"] {
-  --bg: #fafafa;
+  --bg: #ffffff;
   --fg: #111111;
   --muted: #7a7a7a;
   --faint: #d9d9d9;
   --line: rgba(17, 17, 17, 0.5);
-  --panel: rgba(250, 250, 250, 0.78);
+  --panel: rgba(255, 255, 255, 0.82);
   color-scheme: light;
 }
 
@@ -112,6 +112,8 @@ body:not([data-state="main"]) .intro, body.transitioning .intro { opacity: 0; tr
   font-size: 11px; letter-spacing: 0.2em; text-transform: uppercase;
   opacity: 0; transition: opacity 0.35s var(--ease);
 }
+.hover-label:not(.contact-label) { background: var(--bg); padding: 6px 10px; }
+.hover-label.contact-label { background: var(--bg); }
 .hover-label .idx { color: var(--muted); font-size: 10px; }
 .hover-label.show { opacity: 1; }
 .hover-label.contact-label { pointer-events: auto; cursor: pointer; padding: 8px 12px; border-bottom: 1px solid var(--line); letter-spacing: 0.32em; }
@@ -189,8 +191,12 @@ body[data-state="orchid"]:not(.transitioning) .orchid-page {
 .exp-list { list-style: none; display: grid; gap: 8px; }
 .exp-list li { display: grid; grid-template-columns: 96px 1fr; column-gap: 12px; }
 .exp-list .org { grid-column: 2; color: var(--muted); font-size: 11px; }
-body.playing[data-state="moss"]:not(.transitioning) .panel-moss { opacity: 0.2; }
+body.playing[data-state="moss"]:not(.transitioning) .panel-moss { opacity: 0; visibility: hidden; transition: opacity 0.5s var(--ease), visibility 0s linear 0.5s; }
+body[data-state="moss"] #scene { cursor: pointer; }
+body.playing[data-state="moss"] #scene { cursor: default; }
 
+/* the flat moss grows along the bottom edge: copy stands above it */
+body[data-state="moss"] :is(.contact, .panel-moss) { transform: translateY(-38px); }
 .game { position: fixed; inset: 0; z-index: 14; pointer-events: none; }
 .game-bar, .game-msg, .dpad { opacity: 0; transition: opacity 0.5s var(--ease); }
 .game.active .game-bar, .game.active .game-msg, .game.active .dpad { opacity: 1; }
@@ -201,6 +207,16 @@ body.playing[data-state="moss"]:not(.transitioning) .panel-moss { opacity: 0.2; 
 .game-score { color: var(--fg); font-size: 14px; }
 .game-exit { font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--faint); }
 .game-exit:hover { color: var(--fg); }
+.game-start {
+  position: absolute; left: 50%; top: calc(50% + 56px); transform: translateX(-50%); pointer-events: auto;
+  font-size: 11px; letter-spacing: 0.3em; text-indent: 0.3em; text-transform: uppercase; padding: 12px 18px; transition: opacity 0.4s var(--ease);
+}
+.game-start:hover, .game-start:focus-visible { outline: none; text-decoration: underline; text-underline-offset: 6px; text-decoration-thickness: 1px; }
+.game.active .game-start { opacity: 0; visibility: hidden; }
+.game:not(.active) .game-exit { visibility: hidden; }
+body.playing :is(.game-bar .mono, .game-exit, .game-msg) { color: var(--fg); }
+body.playing .game-exit { border-color: currentColor; }
+.game.scored:not(.over) .game-msg { opacity: 0; } /* the hint has done its job */
 .game-msg { position: absolute; top: calc(var(--gutter) + 92px); left: 50%; transform: translateX(-50%); font-size: 11px; color: var(--muted); white-space: nowrap; }
 .game.over .game-msg { color: var(--fg); }
 .dpad {
@@ -214,23 +230,28 @@ body.playing[data-state="moss"]:not(.transitioning) .panel-moss { opacity: 0.2; 
 .dpad [data-dir="left"] { grid-column: 1; grid-row: 2; }
 .dpad [data-dir="down"] { grid-column: 2; grid-row: 2; }
 .dpad [data-dir="right"] { grid-column: 3; grid-row: 2; }
-@media (pointer: fine) { .game.active .dpad { opacity: 0.55; } }
+@media (hover: hover) and (pointer: fine) { .dpad { display: none; } }
 
-.work-cards {
-  position: absolute; right: var(--gutter); top: calc(var(--gutter) + 56px);
-  display: grid; gap: 10px; width: min(300px, 70vw);
+/* the project image: a large square centred behind the snake and the apple */
+.showcase, .board { position: fixed; inset: 0; pointer-events: none; opacity: 0; }
+.showcase { z-index: 2; overflow: hidden; }
+.board { z-index: 3; width: 100%; height: 100%; display: block; }
+.showcase-item {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: min(92vw, 88vh); aspect-ratio: 1 / 1; will-change: opacity, transform;
 }
-.work-card {
-  display: grid; grid-template-columns: 72px 1fr; gap: 14px; align-items: start;
-  padding: 12px; background: var(--panel); border: 1px solid var(--faint);
-  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
-  opacity: 0; transform: translateY(-8px); transition: opacity 0.6s var(--ease), transform 0.6s var(--ease);
+.showcase-pic { width: 100%; height: 100%; display: block; object-fit: cover; }
+div.showcase-pic { background: var(--ph); }
+.showcase-item figcaption {
+  position: absolute; left: calc(100% + 18px); bottom: 110px; width: 190px;
+  display: grid; gap: 6px; font-size: 12px; line-height: 1.5;
 }
-.work-card.in { opacity: 1; transform: none; }
-.work-card.out { opacity: 0; transform: translateY(-4px); transition-duration: 0.8s; }
-.work-card .ph { width: 72px; height: 72px; background: var(--ph); }
-.work-card h3 { font-weight: 400; font-size: 12px; margin: 4px 0 6px; }
-.work-card .desc { font-size: 11px; line-height: 1.5; color: var(--muted); }
+.showcase-item .desc { font-size: 11px; color: var(--muted); }
+@media (max-aspect-ratio: 8/5) {
+  .showcase-item figcaption { left: 16px; bottom: 14px; width: auto; right: 16px; color: #fff; }
+  .showcase-item figcaption .mono { color: #fff; }
+  .showcase-item .desc { display: none; }
+}
 
 /* ---------------------------------------------------------------------------
    Orchid page: two columns, left list sticky, right scrolls
@@ -284,16 +305,17 @@ body.no-webgl .webgl-msg { display: grid; }
   .orchid-page { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .op-project .meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   body[data-state="orchid"] .nav-arrow.back { background: var(--panel); bottom: calc(var(--gutter) + 52px); }
+  body[data-state="moss"] .nav-arrow.back { bottom: calc(var(--gutter) + 188px); }
+  .dpad { bottom: calc(var(--gutter) + 92px); }
   .op-list { display: flex; overflow-x: auto; gap: 18px; margin: 8px 0 14px; }
   .op-list button { white-space: nowrap; }
   .op-content { padding-left: var(--gutter); }
-  .work-cards { top: auto; bottom: calc(var(--gutter) + 170px); right: 50%; transform: translateX(50%); }
   .game-msg { white-space: normal; text-align: center; width: 80vw; }
   .word { font-size: 10px; letter-spacing: 0.18em; padding: 8px; }
 }
 
 /* ---------------------------------------------------------------------------
-   Copy sits directly on the point cloud, so each text block clears a soft,
+   Copy sits directly on the drawing, so each text block clears a soft,
    edgeless pocket of darkness (or light) behind itself.
 --------------------------------------------------------------------------- */
 .intro::after, .panel::after, .contact::after, .nav-arrow::after, .word::after {

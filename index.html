@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>A2 — Miniature Ecosystem</title>
   <meta name="description" content="An interactive portfolio: a miniature ecosystem reconstructed from tiny points of light." />
-  <meta name="theme-color" content="#050505" />
+  <meta name="theme-color" content="#000000" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&display=swap" rel="stylesheet" />
@@ -15,7 +15,10 @@
   </script>
 </head>
 <body data-state="main">
-  <canvas id="scene" aria-label="A bonsai on slate rocks with moss, made of points of light"></canvas>
+  <canvas id="scene" aria-label="A bonsai on slate rocks with moss, drawn with dots and thin lines"></canvas>
+  <!-- MOSS: project image behind, flat drawing in front -->
+  <div id="showcase" class="showcase" aria-live="polite"></div>
+  <canvas id="board" class="board" aria-hidden="true"></canvas>
 
   <!-- global chrome -->
   <header class="chrome top">
@@ -76,8 +79,8 @@
   <div id="game" class="game">
     <div class="game-bar"><span class="mono">Apples</span><span class="game-score mono">00</span><button class="game-exit" type="button">Leave game</button></div>
     <p class="game-msg"></p>
-    <div class="work-cards" aria-live="polite"></div>
-    <div class="dpad" aria-label="Worm controls">
+    <button class="game-start" type="button">Play</button>
+    <div class="dpad" aria-label="Snake controls">
       <button type="button" data-dir="up" aria-label="Up">↑</button>
       <button type="button" data-dir="left" aria-label="Left">←</button>
       <button type="button" data-dir="down" aria-label="Down">↓</button>
