@@ -9,9 +9,9 @@ import { makeRand } from '../core/rand.js';
 
 const LAYERS = [
   // count, box size, distance of its centre, speed, size, brightness
-  { n: 1000, box: [76, 42, 36], ahead: 28, speed: 0.05, size: [1.5, 5.6], tone: [0.3, 1] },  // far: tiny, barely there
-  { n: 300, box: [28, 16, 13], ahead: 11.5, speed: 0.07, size: [0.45, 1.8], tone: [0.2, 0.8] },  // around the sculpture
-  { n: 70, box: [8.5, 5.4, 4.6], ahead: 4.2, speed: 0.06, size: [0.45, 1.5], tone: [0.14, 0.5] },  // foreground: larger, soft, few
+  { n: 260, box: [76, 42, 36], ahead: 28, speed: 0.05, size: [1.4, 3.6], tone: [0.2, 0.7] },  // far: tiny, barely there
+  { n: 70, box: [28, 16, 13], ahead: 11.5, speed: 0.07, size: [0.45, 1.1], tone: [0.15, 0.5] },  // around the sculpture
+  { n: 10, box: [8.5, 5.4, 4.6], ahead: 4.2, speed: 0.06, size: [0.4, 0.8], tone: [0.1, 0.3] },  // foreground: larger, soft, few
 ];
 
 export function createBackground() {

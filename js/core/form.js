@@ -11,15 +11,12 @@
 //   atmosphere  real camera depth: farther is smaller, dimmer, softer, but it
 //               never reaches zero,
 //   character   every vertex has its own size and brightness, so no two match.
-// Solids hide what is behind them only partly: a second, faint pass draws the
-// hidden dots and edges (far sides, things further back), which is what gives
-// the forms volume.
+// Solids hide what is behind them: hidden dots are gone, hidden edges stay as a
+// trace (a second, very faint pass), enough to give the forms volume.
 // On top of that come two kinds of light:
-//   a node      the ONE vertex under the pointer, and only the edges that meet in it;
-//               along those the light runs outwards from the vertex,
+//   a node      the ONE vertex under the pointer, and only the edges that meet in it,
 //   a wave      spreads from a click over the whole clicked object.
-// Movement (a slow shared flow, a tiny drift per vertex, the gust of a passing
-// pointer) also lives in the vertex shader, and so does the fall onto one line
+// Movement (a slow shared flow, a tiny drift per vertex) also lives in the vertex shader, and so does the fall onto one line
 // (uSeal) that joins the 3D view to the flat moss. A vertex and the ends of its edges carry the same phase, so
 // lines always stay attached to their dots and nothing is rebuilt per frame.
 import * as THREE from 'three';
@@ -32,14 +29,13 @@ export const HOT = 5; // how many nodes can be fading in or out at once
 
 const MOTION = /* glsl */ `
   uniform float uTime, uFloat;
-  uniform vec3 uGust;                 // the air a fast pointer drags along; tops bend, feet stay
   // one slow current running through everything; tops move more than the base
   vec3 flow(vec3 p) {
     float s = uFloat * 0.06 * (0.2 + 0.8 * smoothstep(0.0, 5.5, p.y));
     return s * vec3(
       sin(uTime * 0.23 + p.y * 0.55 + p.z * 0.4) + 0.5 * sin(uTime * 0.137 + p.x * 0.3),
       0.7 * sin(uTime * 0.19 + p.x * 0.45 + 1.7) + 0.3 * sin(uTime * 0.31 + p.z * 0.6),
-      cos(uTime * 0.17 + p.x * 0.5 + p.y * 0.3)) + uGust * smoothstep(0.4, 6.0, p.y);
+      cos(uTime * 0.17 + p.x * 0.5 + p.y * 0.3));
   }
 `;
 
@@ -80,12 +76,10 @@ const COMMON = /* glsl */ `
   }
   attribute vec2 drift;               // phase, amplitude
   attribute vec2 born;                // start of this vertex's journey; latest start along its edge
-  uniform vec2 uStray;                // (node, 0..1): now and then one dot wanders off and returns
   uniform float uSeal, uSealY;        // 0 the sculpture .. 1 everything lies on one line at this height
-  vec3 moved(vec3 p, float id) {
+  vec3 moved(vec3 p) {
     float a = 0.016 * uFloat * drift.y, w = sway * 2.2 * uFloat;
-    vec3 q = p + flow(p) + uGust * (fract(drift.x * 11.3) - 0.5) * 0.7 * smoothstep(0.4, 6.0, p.y); // no two give way alike
-    if (abs(uStray.x - id) < 0.5) q += uStray.y * 0.24 * vec3(sin(uTime * 1.1 + id), cos(uTime * 0.9 + id * 1.7), sin(uTime * 0.8 + id * 2.3));
+    vec3 q = p + flow(p);
     q += a * vec3(sin(uTime * 0.41 + drift.x), sin(uTime * 0.33 + drift.x * 2.3), cos(uTime * 0.29 + drift.x * 1.7));
     q += w * vec3(sin(uTime * 0.62 + p.y * 1.1 + p.z * 0.6), 0.4 * sin(uTime * 0.71 + p.x * 1.6), 0.6 * cos(uTime * 0.47 + p.x * 0.9));
     return uForm < born.x + ${TRAVEL.toFixed(1)} ? growing(q, p, born.x, drift.x, oid) : q;
@@ -109,7 +103,7 @@ const COMMON = /* glsl */ `
   // a steady falloff that keeps separating things far behind the subject
   float atmosphere(float a) { return a < -0.3 ? 1.0 + 0.2 * min(1.0, -0.3 - a) : 0.25 + 0.75 * exp(-1.1 * (a + 0.3)); }
   #ifdef GHOST
-  float pass(float k) { return mix(0.17, 1.0, k); }
+  float pass(float k) { return mix(GHOST, 1.0, k); }
   #else
   float pass(float k) { return 1.0; }
   #endif
@@ -138,7 +132,8 @@ const COMMON = /* glsl */ `
   }
 `;
 
-export function makeMaterials() {
+/** `shared`: another set's uniforms. Everything is common except brightness, focus and wave, which depend on the scale of what is drawn. */
+export function makeMaterials(shared = null) {
   const uniforms = {
     uPx: { value: 3 },        // dot diameter in buffer px at the reference depth
     uTime: { value: 0 },
@@ -150,13 +145,12 @@ export function makeMaterials() {
     uKey: { value: new THREE.Vector3(-0.5, 0.68, 0.54).normalize() },
     uHot: { value: Array.from({ length: HOT }, () => new THREE.Vector2(-9, 0)) },
     uForm: { value: SETTLED },
-    uGust: { value: new THREE.Vector3() },
-    uStray: { value: new THREE.Vector2(-9, 0) },
     uSeal: { value: 0 },
     uSealY: { value: -0.95 },
     uWave: { value: new THREE.Vector4(0, 0, 0, 0) },
     uHi: { value: new Float32Array(MAX_OBJ) },
   };
+  if (shared) for (const k in uniforms) if (!['uAlpha', 'uFocus', 'uWave'].includes(k)) uniforms[k] = shared[k];
   const base = { uniforms, transparent: true, depthWrite: false, blending: THREE.NormalBlending };
 
   const points = new THREE.ShaderMaterial({
@@ -168,7 +162,7 @@ export function makeMaterials() {
       attribute vec3 nA;
       varying float vA, vSoft;
       void main() {
-        vec4 mv = modelViewMatrix * vec4(moved(position, node), 1.0);
+        vec4 mv = modelViewMatrix * vec4(moved(position), 1.0);
         float k = fallen(mv), PASS = pass(k);
         float glow = clamp(lit(mv.xyz), 0.0, 1.0), h = hot(node);
         float depth = max(-mv.z, 0.01), a = air(depth);
@@ -206,11 +200,9 @@ export function makeMaterials() {
       attribute float str;
       attribute vec3 nA, nB;
       attribute vec2 ends;                // the two nodes this edge joins
-      attribute float side;               // which of them this vertex is: 0 or 1
-      varying float vA, vFull, vAlong;
-      varying vec2 vHot;
+      varying float vA;
       void main() {
-        vec4 mv = modelViewMatrix * vec4(moved(position, side < 0.5 ? ends.x : ends.y), 1.0);
+        vec4 mv = modelViewMatrix * vec4(moved(position), 1.0);
         float k = fallen(mv), PASS = pass(k);
         float depth = max(-mv.z, 0.01);
         float a = facing(nA, mv.xyz), b = facing(nB, mv.xyz), contour = abs(a - b);
@@ -220,21 +212,15 @@ export function makeMaterials() {
         // silhouettes keep a little more presence, so a form never dissolves entirely
         float rest = show * uRest * uLine * w * mix(vis, 1.0, contour * 0.3) * lightOn(nA + nB) * atmosphere(air(depth)) * quiet();
         float full = show * (0.3 + 0.45 * w);
-        vA = mix(rest, full, clamp(lit(mv.xyz), 0.0, 1.0)) * (1.0 - 0.75 * k);
-        vFull = show * 0.95; vAlong = side; vHot = vec2(hot(ends.x), hot(ends.y));
+        vA = mix(mix(rest, full, clamp(lit(mv.xyz), 0.0, 1.0)), show * 0.95, min(1.0, max(hot(ends.x), hot(ends.y)))) * (1.0 - 0.75 * k);
         gl_Position = place(mv, depth, k);
       }
     `,
-    // under the pointer a line is not switched on: light runs along it, out of
-    // the hovered dot, and runs back into it afterwards
     fragmentShader: /* glsl */ `
-      varying float vA, vFull, vAlong;
-      varying vec2 vHot;
-      float reach(float h, float at) { return h < 0.01 ? 0.0 : 1.0 - smoothstep(h * 1.12 - 0.12, h * 1.12, at); }
+      varying float vA;
       void main() {
-        float a = mix(vA, vFull, max(reach(vHot.x, vAlong), reach(vHot.y, 1.0 - vAlong)));
-        if (a < 0.004) discard;
-        gl_FragColor = vec4(vec3(1.0), a);
+        if (vA < 0.004) discard;
+        gl_FragColor = vec4(vec3(1.0), vA);
       }
     `,
   });
@@ -246,9 +232,10 @@ export function makeMaterials() {
       void main() { vThere = uForm - born; gl_Position = projectionMatrix * modelViewMatrix * vec4(position + flow(position), 1.0); }`,
     fragmentShader: `varying float vThere; void main() { if (vThere < ${TRAVEL.toFixed(1)}) discard; gl_FragColor = vec4(0.0); }`,
   });
-  // what lies behind a surface: same drawing, faint, only where depth says hidden
-  const ghost = (m) => { const g = m.clone(); g.uniforms = uniforms; g.defines = { GHOST: 1 }; g.depthFunc = THREE.GreaterDepth; return g; };
-  return { uniforms, points, lines, faces, ghostPoints: ghost(points), ghostLines: ghost(lines) };
+  // what lies behind a surface: its lines stay as a trace, its dots are left out (they
+  // only read as noise). GHOST is how much of it remains at rest.
+  const ghost = (m, rest) => { const g = m.clone(); g.uniforms = uniforms; g.defines = { GHOST: rest }; g.depthFunc = THREE.GreaterDepth; return g; };
+  return { uniforms, points, lines, faces, ghostPoints: ghost(points, '0.0'), ghostLines: ghost(lines, '0.07') };
 }
 
 const attr = (arr, n) => new THREE.Float32BufferAttribute(arr, n);
@@ -296,7 +283,7 @@ export class Form {
     this.D = { position: [], tone: [], size: [], oid: [], sway: [], vis: [], drift: [], born: [], nA: [], node: [] };
     this.ids = new Map();  // position → node
     this.nodes = [];       // what the pointer can find: { id, p, n, phase, loose, sway }
-    this.E = { position: [], tone: [], str: [], oid: [], sway: [], vis: [], drift: [], born: [], nA: [], nB: [], ends: [], side: [] };
+    this.E = { position: [], tone: [], str: [], oid: [], sway: [], vis: [], drift: [], born: [], nA: [], nB: [], ends: [] };
   }
   get dots() { return this.D.tone.length; }
   get edges() { return this.E.tone.length / 2; }
@@ -307,7 +294,7 @@ export class Form {
     return this.ids.get(key);
   }
   /** A vertex. `w` 0..1 is its structural importance: it sets size and brightness. */
-  dot(p, w = 0.5, { oid = 0, sway = 0, size = 1, loose = 1, vis = presence, born = 0 } = {}, n = NONE) {
+  dot(p, w = 0.5, { oid = 0, sway = 0, size = 1, loose = 1, vis = presence, born = 0, mute = false } = {}, n = NONE) {
     const D = this.D, h = hash(p), v = level(vis, p), id = this.node(p);
     const start = level(born, p), u = (h * 97.31) % 1, s = (h * 53.17) % 1;
     // character: many small quiet dots, few large clear ones
@@ -315,14 +302,14 @@ export class Form {
     D.position.push(p[0], p[1], p[2]); D.nA.push(n[0], n[1], n[2]); D.node.push(id);
     D.tone.push((0.3 + 0.7 * w) * clear); D.size.push((0.55 + 0.7 * w) * own * size); D.born.push(start, start);
     D.oid.push(oid); D.sway.push(sway); D.vis.push(v); D.drift.push(h * 6.283, loose);
-    this.nodes.push({ id, p, n, phase: h * 6.283, loose, sway });
+    if (!mute) this.nodes.push({ id, p, n, phase: h * 6.283, loose, sway });
   }
   /** An edge. `w` is its importance, nA / nB the normals of its two faces. */
   edge(a, b, w = 0.5, { oid = 0, sway = 0, str = 1, loose = 1, vis = presence, born = 0 } = {}, nA = NONE, nB = nA) {
     const E = this.E, i = this.node(a), j = this.node(b), sa = level(born, a), sb = level(born, b), late = Math.max(sa, sb);
     w *= 0.72 + 0.5 * ((hash(a) * 31.7 + hash(b) * 31.7) % 1); // lines differ too
     E.born.push(sa, late, sb, late);
-    E.position.push(a[0], a[1], a[2], b[0], b[1], b[2]); E.ends.push(i, j, i, j); E.side.push(0, 1);
+    E.position.push(a[0], a[1], a[2], b[0], b[1], b[2]); E.ends.push(i, j, i, j);
     E.nA.push(nA[0], nA[1], nA[2], nA[0], nA[1], nA[2]); E.nB.push(nB[0], nB[1], nB[2], nB[0], nB[1], nB[2]);
     E.tone.push(w, w); E.str.push(str, str); E.oid.push(oid, oid); E.sway.push(sway, sway);
     E.vis.push(level(vis, a), level(vis, b)); E.drift.push(hash(a) * 6.283, loose, hash(b) * 6.283, loose);
@@ -431,12 +418,12 @@ export class Shell {
 // ---------------------------------------------------------------------------
 const S3 = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const { sin, cos } = Math;
-function movedTo(out, { p: [x, y, z], phase, loose, sway }, t, f, gust) {
-  const s = f * 0.06 * (0.2 + 0.8 * S3(0, 5.5, y)), a = 0.016 * f * loose, w = sway * 2.2 * f, g = S3(0.4, 6, y) * (1 + 0.7 * (((phase * 11.3) % 1) - 0.5));
+function movedTo(out, { p: [x, y, z], phase, loose, sway }, t, f) {
+  const s = f * 0.06 * (0.2 + 0.8 * S3(0, 5.5, y)), a = 0.016 * f * loose, w = sway * 2.2 * f;
   return out.set(
     x + s * (sin(t * 0.23 + y * 0.55 + z * 0.4) + 0.5 * sin(t * 0.137 + x * 0.3)) + a * sin(t * 0.41 + phase) + w * sin(t * 0.62 + y * 1.1 + z * 0.6),
     y + s * (0.7 * sin(t * 0.19 + x * 0.45 + 1.7) + 0.3 * sin(t * 0.31 + z * 0.6)) + a * sin(t * 0.33 + phase * 2.3) + w * 0.4 * sin(t * 0.71 + x * 1.6),
-    z + s * cos(t * 0.17 + x * 0.5 + y * 0.3) + a * cos(t * 0.29 + phase * 1.7) + w * 0.6 * cos(t * 0.47 + x * 0.9)).addScaledVector(gust, g);
+    z + s * cos(t * 0.17 + x * 0.5 + y * 0.3) + a * cos(t * 0.29 + phase * 1.7) + w * 0.6 * cos(t * 0.47 + x * 0.9));
 }
 const PV = new THREE.Matrix4(), EYE = new THREE.Vector3(), AT = new THREE.Vector3(), RAY = new THREE.Ray();
 /** px: pointer in CSS pixels, size: [w, h] of the view, reach: radius in pixels. Returns a node id or -1. */
@@ -451,7 +438,7 @@ export function nodeUnder({ nodes, shells, object, camera, uniforms, px, size, r
     if (rough > reach * 2.5) continue;
     const n = q.n, dx = EYE.x - q.p[0], dy = EYE.y - q.p[1], dz = EYE.z - q.p[2];
     if (n[0] * dx + n[1] * dy + n[2] * dz < 0) continue;
-    movedTo(AT, q, t, f, uniforms.uGust.value).applyMatrix4(PV);
+    movedTo(AT, q, t, f).applyMatrix4(PV);
     const d = Math.hypot((AT.x * 0.5 + 0.5) * size[0] - px.x, (0.5 - AT.y * 0.5) * size[1] - px.y);
     if (d < reach) near.push({ q, d });
   }

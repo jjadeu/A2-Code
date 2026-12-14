@@ -115,23 +115,17 @@ body.opening .skip { opacity: 1; visibility: visible; transition: opacity 1s var
 .contact a { display: flex; flex-direction: column; gap: 3px; opacity: 0.85; transition: opacity 0.3s; }
 .contact a:hover, .contact a:focus-visible { opacity: 1; outline: none; }
 .contact .k { font-size: 9px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--muted); }
-.contact.pulse a { animation: contactPulse 1.6s var(--ease) 3; }
-@keyframes contactPulse { 50% { opacity: 1; transform: translateY(-2px); } }
 
-/* hover label (follows the pointer; becomes a button for the bird) */
+/* hover label (follows the pointer) */
 .hover-label {
   position: fixed; left: 0; top: 0; z-index: 25; pointer-events: none;
   display: flex; gap: 10px; align-items: baseline; white-space: nowrap;
   font-size: 11px; letter-spacing: 0.2em; text-transform: uppercase;
   opacity: 0; transition: opacity 0.35s var(--ease);
 }
-.hover-label:not(.contact-label) { background: var(--bg); padding: 6px 10px; }
-.hover-label.contact-label { background: var(--bg); }
+.hover-label { background: var(--bg); padding: 6px 10px; }
 .hover-label .idx { color: var(--muted); font-size: 10px; }
 .hover-label.show { opacity: 1; }
-.hover-label.contact-label { pointer-events: auto; cursor: pointer; padding: 8px 12px; border-bottom: 1px solid var(--line); letter-spacing: 0.32em; }
-.hover-label.contact-label.show { animation: rise 0.5s var(--ease); }
-@keyframes rise { from { opacity: 0; translate: 0 6px; } }
 
 .hover-label .off { visibility: hidden; }
 .hover-label .typing > span:first-child::after { content: ''; display: inline-block; width: 0.5em; height: 0.8em; margin-right: -0.5em; background: currentColor; }

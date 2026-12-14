@@ -38,6 +38,7 @@ try {
   throw err;
 }
 renderer.setClearColor(0x000000, 1);
+renderer.autoClear = false;
 const world = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 120);
 
@@ -143,9 +144,11 @@ function poseOf(name) {
 const dA = new THREE.Vector3(), dB = new THREE.Vector3();
 function blendPose(out, a, b, e) {
   dA.copy(a.pos).sub(a.target); dB.copy(b.pos).sub(b.target);
-  const len = Math.max(0.1, dA.length()) ** (1 - e) * Math.max(0.1, dB.length()) ** e;
+  const lA = Math.max(0.1, dA.length()), lB = Math.max(0.1, dB.length()), len = lA ** (1 - e) * lB ** e;
+  // what we are heading for travels to the middle of the screen at the pace of the zoom
+  const w = lB < lA ? 1 - ((1 - e) * len) / lA : (e * len) / lB;
   dA.normalize().lerp(dB.normalize(), e).normalize();
-  out.target.lerpVectors(a.target, b.target, e);
+  out.target.lerpVectors(a.target, b.target, w);
   out.pos.copy(out.target).addScaledVector(dA, len);
   out.fov = a.fov + (b.fov - a.fov) * e;
   return out;
@@ -160,12 +163,11 @@ function go(to, opts = {}) {
   const a = { pos: camPose.pos.clone(), target: camPose.target.clone(), fov: camPose.fov };
   // longer journeys take a little longer
   const travel = a.pos.distanceTo(poseOf(to).pos);
-  const dur = reduced ? 0.7 : (opts.dur || Math.min(3.6, 1.9 + travel * 0.11) + (to === 'moss' || from === 'moss' ? 0.9 : 0)); // the fall needs its time
-  tr = { from, to, at: 0, rate: 1, hurry: 1, dur, a, arc: from === 'main' || to === 'main' || from === 'works' || to === 'works' ? 0 : travel * 0.16, arrived: false, opts };
+  const dur = reduced ? 0.7 : (opts.dur || Math.min(3.6, 1.9 + travel * 0.11) + (to === 'moss' || from === 'moss' ? 0.9 : near(to) !== near(from) ? 0.8 : 0)); // the fall and the long zoom need their time
+  tr = { from, to, at: 0, rate: 1, hurry: 1, dur, a, arc: from === 'main' || to === 'main' || near(from) || near(to) ? 0 : travel * 0.16, arrived: false, opts };
   orbit.yaw = orbit.pitch = orbit.vYaw = orbit.vPitch = 0; orbit.dragging = false;
   if (to === 'main') glowing = null;                    // going home: the light simply settles
   else if (!glowing && to !== 'works') lightUp(SUBJECT[to], poseOf(to).target); // wheel, keys and arrows get the same answer as a click
-  if (to === 'canopy' && from !== 'works') eco.resetBird();
   setHover(null);
   document.body.classList.add('transitioning');
   if (from === 'stone') words.close();
@@ -175,6 +177,7 @@ function go(to, opts = {}) {
 
 // impatience is an answer too: a click or a key on the way speeds the journey up, never cuts it
 function hurry() { if (tr && tr.at > 0.25) tr.hurry = 2.8; return !!tr; }
+const near = (s) => s === 'canopy' || s === 'works'; // places where the branch fills the screen
 const part = (a, b, x) => Math.min(1, Math.max(0, (x - a) / (b - a)));
 const span = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
 const easeInOut = (x) => x * x * x * (x * (x * 6 - 15) + 10); // smootherstep: zero speed and zero jerk at both ends
@@ -270,7 +273,6 @@ function setHover(target) {
   if (!target) { elLabel.classList.remove('show'); return; }
   elLabel.querySelector('.idx').textContent = target.index || '';
   type(elLabel.querySelector('.name'), target.label, reduced);
-  elLabel.classList.toggle('contact-label', target.key === 'bird');
   elLabel.classList.add('show');
 }
 
@@ -282,7 +284,7 @@ const VIEW = [0, 0];
 function stepNode(dt) {
   const on = input.inside && !opening.on && !tr && !pending && !orbit.dragging && state !== 'moss' && state !== 'works' && !wordsBusy;
   VIEW[0] = window.innerWidth; VIEW[1] = window.innerHeight;
-  cursor.node = on ? eco.node(camera, input.client, VIEW, state === 'main' ? 40 : 64) : -1;
+  cursor.node = on ? eco.node(camera, input.client, VIEW, state === 'main' ? 40 : 64, near(state)) : -1;
   if (pending && popped >= 0) cursor.node = popped;
   let slot = hot.find((h) => h.x === cursor.node);
   if (!slot && cursor.node >= 0) { slot = hot.reduce((a, b) => (b.y < a.y ? b : a)); slot.set(cursor.node, 0); }
@@ -291,51 +293,20 @@ function stepNode(dt) {
   for (const h of hot) h.y += ((h === slot ? 1 + swell : 0) - h.y) * (1 - Math.exp(-dt * (h === slot ? 14 : 6)));
 }
 
-// A fast pointer drags the air along: the tree bends that way and swings back on
-// a soft spring. The roots hold, the tips give most, each one a little differently.
-const gust = eco.mats.uniforms.uGust.value, gustV = new THREE.Vector3(), push = new THREE.Vector3(), was = { x: 0, y: 0, ok: false };
-function stepGust(dt) {
-  const { x, y } = input.pointer, free = input.inside && !coarse && !reduced && !orbit.dragging && !tr && !opening.on;
-  push.set(0, 0, 0);
-  if (free && was.ok && dt > 0) push.set(x - was.x, (y - was.y) * 0.5, 0).divideScalar(dt).clampLength(0, 4).multiplyScalar(1.1 * (1 - 0.45 * detail)).applyQuaternion(camera.quaternion);
-  was.x = x; was.y = y; was.ok = free;
-  gustV.addScaledVector(push, dt).addScaledVector(gust, -30 * dt).multiplyScalar(Math.exp(-dt * 4.2));
-  gust.addScaledVector(gustV, dt).clampLength(0, 0.3);
-}
-
-// Left alone, the sculpture stays alive: every few seconds one dot lets go,
-// wanders a little with its lines, and returns.
-const stray = eco.mats.uniforms.uStray.value, wander = { t0: 4, next: 0 };
-function stepStray() {
-  const k = (clock - wander.t0) / 3.4;
-  stray.y = k > 0 && k < 1 ? Math.sin(Math.PI * k) ** 2 : 0;
-  if (k < 1) return;
-  if (!wander.next) wander.next = clock + 2.5 + Math.random() * 3;
-  if (clock < wander.next || opening.on || tr || reduced || state === 'moss' || state === 'works') return;
-  for (let i = 0; i < 24; i++) {
-    const n = eco.nodes[Math.floor(Math.random() * eco.nodes.length)];
-    proj.set(...n.p).project(camera);
-    if (Math.abs(proj.x) > 0.8 || Math.abs(proj.y) > 0.8 || proj.z > 1 || n.id === cursor.node) continue;
-    stray.set(n.id, 0); wander.t0 = clock; wander.next = 0;
-    return;
-  }
-}
 let pickedAt = -9;
 
 function pick() {
-  if (labelHover && hovered?.key === 'bird') return;
   if (opening.on || tr || pending || !input.inside || state === 'moss') return setHover(null);
   pickedAt = T();
   ndc.set((input.client.x / window.innerWidth) * 2 - 1, -(input.client.y / window.innerHeight) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
-  const s = eco.surface(raycaster.ray);
+  const s = eco.surface(raycaster.ray, near(state));
   if (s) { cursor.to.copy(s.point); cursor.dist = s.dist; }
   else raycaster.ray.at(cursor.dist || camera.position.distanceTo(camPose.target), cursor.to); // keep the last depth: no jump at an outline
   if (!input.onCanvas || wordsBusy || orbit.dragging) return setHover(null); // lit, but not a target
-  if (state === 'main') return setHover(s ? eco.targets.main.find((x) => x.key === s.key) : null);
+  if (state === 'main') return setHover(s ? eco.targets.main.find((x) => x.key === s.key) || null : null);
   if (state !== 'canopy') return setHover(null);
-  const { birdTarget } = eco, h = raycaster.intersectObjects(birdTarget.meshes, false)[0];
-  setHover(h && (!s || h.distance < s.dist + 0.4) ? birdTarget : s?.tag || null);
+  setHover(s?.tag || null);
 }
 
 // A click first lights the whole object, spreading from the clicked point; the
@@ -346,28 +317,22 @@ const SUBJECT = Object.fromEntries(eco.targets.main.map((x) => [x.key, x.oids]))
 function lightUp(oids, at) { glowing = oids; wave.at.copy(at); wave.r = 0; wave.t0 = clock; }
 let popped = -1;
 function ignite(target, then) {
-  popped = cursor.node >= 0 ? cursor.node : eco.node(camera, input.client, VIEW, 140); // the nearest dot, if none is lit
+  popped = cursor.node >= 0 ? cursor.node : eco.node(camera, input.client, VIEW, 140, near(state)); // the nearest dot, if none is lit
   lightUp(target.oids, cursor.to);
   pending = { t0: clock, then };
 }
 
 function activate(target) {
   if (!target || opening.on || tr || pending || T() < lockUntil) return;
-  const t = T();
   if (state === 'main') return ignite(target, () => go(target.key));
   if (state === 'canopy') {
     if (target.key === 'project') { return ignite(target, () => { pendingProject = target.project; eco.choose(target.project); go('works'); }); }
-    if (target.key === 'bird' && !eco.birdFlying) {
-      eco.flyBird(t);
-      setHover(null);
-      setTimeout(() => go('main', { after: () => { cEl.classList.add('pulse'); setTimeout(() => cEl.classList.remove('pulse'), 5200); } }), 700);
-    }
   }
 }
 
 // The light and the parallax follow the pointer everywhere, also over text and
 // buttons; only the bare scene can be picked or dragged.
-let labelHover = false, downAt = null;
+let downAt = null;
 window.addEventListener('pointermove', (e) => {
   input.client.x = e.clientX; input.client.y = e.clientY; input.inside = true;
   input.onCanvas = e.target === canvas || downAt !== null;
@@ -391,8 +356,6 @@ window.addEventListener('pointermove', (e) => {
 function pointerGone() { input.inside = input.onCanvas = false; setHover(null); }
 document.documentElement.addEventListener('pointerleave', pointerGone);
 window.addEventListener('blur', pointerGone);
-elLabel.addEventListener('pointerenter', () => { labelHover = true; });
-elLabel.addEventListener('pointerleave', () => { labelHover = false; });
 canvas.addEventListener('pointerdown', (e) => {
   if (!e.isPrimary || skipOpening() || hurry()) return;
   downAt = { x: e.clientX, y: e.clientY };
@@ -416,8 +379,6 @@ function release(e) {
 }
 window.addEventListener('pointerup', release);
 window.addEventListener('pointercancel', release);
-// the bird's CONTACT label is itself clickable
-elLabel.addEventListener('click', () => { if (hovered?.key === 'bird') activate(hovered); });
 
 // ---------------------------------------------------------------------------
 // Wheel / keys / touch swipe (one gesture = one move)
@@ -523,7 +484,6 @@ function step() {
   input.aim.copy(input.inside && !coarse ? input.pointer : centre);
   input.smooth.lerp(input.aim, 1 - Math.exp(-dt * 2.4));
   stepOrbit(t, dt);
-  stepGust(dt); stepStray();
 
   // camera
   if (opening.on) {
@@ -549,13 +509,11 @@ function step() {
   const u = eco.mats.uniforms;
   u.uTime.value = clock;
   u.uFloat.value = reduced ? 0.15 : 1 - 0.5 * detail; // closer up, the same movement would look larger
-  u.uAlpha.value = (opening.on ? 1 : shown * shown) * (1 - (reduced ? span(0, 0.7, flat) : span(0.56, 0.7, flat)));
-  eco.model.visible = flat < 0.7;
+  eco.zoom(camera, camDist, (opening.on ? 1 : shown * shown) * (1 - (reduced ? span(0, 0.7, flat) : span(0.56, 0.7, flat))));
   u.uSeal.value = reduced ? 0 : part(0, 0.6, flat);
   u.uSealY.value = -1 + (2 * board.EARTH) / window.innerHeight; // the very line the moss grows from
   u.uPx.value = px;
   u.uForm.value = opening.on ? opening.at : SETTLED;
-  u.uFocus.value = camDist;
 
   stepNode(dt);
 
@@ -564,7 +522,7 @@ function step() {
   if (glowing) for (const o of glowing) hiTarget[o] = 1;
   wave.r = 0.4 + 17 * easeInOut(Math.min(1, (clock - wave.t0 + 0.25) / (SPREAD + 0.25)));
   wave.view.copy(wave.at).applyMatrix4(camera.matrixWorldInverse);
-  u.uWave.value.set(wave.view.x, wave.view.y, wave.view.z, wave.r);
+  eco.wave(wave.view, wave.r);
   for (let i = 0; i < hiTarget.length; i++) {
     const up = hiTarget[i] > u.uHi.value[i];
     u.uHi.value[i] += (hiTarget[i] - u.uHi.value[i]) * (1 - Math.exp(-dt * (up ? 5 : 2.2)));
@@ -572,7 +530,7 @@ function step() {
 
   const air = background.uniforms;
   air.uTime.value = clock; air.uPx.value = px;
-  air.uAlpha.value = shown * (1 - span(0.1, 0.8, flat)) * (state === 'works' ? 0.6 : 1);
+  air.uAlpha.value = shown * (1 - span(0.1, 0.8, flat)) * (near(state) ? 0.5 : 1);
   air.uCam.value.copy(camera.position);
   game.update(t, dt, reduced);
   if (flat > 0) {
@@ -586,13 +544,13 @@ function step() {
       return { x: (proj.x * 0.5 + 0.5) * window.innerWidth, y: (-proj.y * 0.5 + 0.5) * window.innerHeight, z: proj.z };
     }, reduced, Math.min(1, Math.max(0.5, aspect() / 1.2)));
   }
-  if (hovered?.anchor && state === 'canopy') {
-    eco.model.localToWorld(proj.copy(hovered.anchor)).project(camera);
-    elLabel.style.transform = `translate(${(proj.x * 0.5 + 0.5) * window.innerWidth}px, ${(-proj.y * 0.5 + 0.5) * window.innerHeight}px) translate(-50%, -100%)`;
-  }
 
   // once the flat drawing has taken over, the (now empty) 3D view needs no frames
-  if (flat < 1 || tr) renderer.render(world, camera);
+  if (flat < 1 || tr) {
+    renderer.clear();
+    renderer.render(world, camera);
+    if (eco.closeScene.visible) { renderer.clearDepth(); renderer.render(eco.closeScene, eco.closeCam); } // laid over the tree, so neither hides the other while they trade places
+  }
 }
 // up out of the line, a little too far, and settling
 const grown = (x) => 1 + 2.2 * (x - 1) ** 3 + 1.2 * (x - 1) ** 2;

@@ -3,7 +3,7 @@
 const DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
 const KEYS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', w: 'up', s: 'down', a: 'left', d: 'right' };
 const opposite = (a, b) => DIRS[a][0] === -DIRS[b][0] && DIRS[a][1] === -DIRS[b][1];
-const LENGTH = 5, START_STEP = 0.145, MIN_STEP = 0.085;
+const LENGTH = 5, START_STEP = 0.105, MIN_STEP = 0.062;
 
 export function createWormGame({ board, showcase, root, now, onState }) {
   const scoreEl = root.querySelector('.game-score'), msgEl = root.querySelector('.game-msg');

@@ -19,7 +19,6 @@ export function createMossBoard(canvas) {
 
   const light = () => document.documentElement.dataset.theme === 'light';
   const ink = (a) => `rgba(${light() ? '17,17,17' : '255,255,255'},${a})`;
-  const paper = (a) => `rgba(${light() ? '255,255,255' : '0,0,0'},${a})`;
   const dot = (g, x, y, r) => { g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); };
   const path = (g, pts, close) => { g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); if (close) g.closePath(); };
 
@@ -32,7 +31,7 @@ export function createMossBoard(canvas) {
     const top = small ? 118 : 108, bottom = small ? 252 : 100;
     const w = W - side * 2, h = Math.max(160, H - top - bottom);
     if (!locked) {
-      const c = Math.max(22, Math.min(44, Math.min(w, h) / (small ? 12.5 : 14)));
+      const c = Math.max(16, Math.min(30, Math.min(w, h) / (small ? 20 : 25)));
       grid.cols = Math.max(10, Math.floor(w / c)); grid.rows = Math.max(7, Math.floor(h / c));
     }
     // during a game the number of cells is fixed; only their size follows the window
@@ -50,7 +49,7 @@ export function createMossBoard(canvas) {
     g.clearRect(0, 0, W, H);
     // free dots, unconnected, each with its own slow course
     air.length = 0; knots = []; mounds = [];
-    const n = Math.round((W * H) / 6500);
+    const n = Math.round((W * H) / 22000);
     for (let i = 0; i < n; i++) { const d = r() ** 2, a = r() * TAU; air.push([r() * W, r() * H, Math.cos(a) * (1 + 4 * d), Math.sin(a) * (1 + 4 * d), 0.5 + 0.9 * d, 0.1 + 0.28 * d]); }
     // board corners
     const { x, y, cell, cols, rows } = grid, X = x + cols * cell, Y = y + rows * cell, l = cell * 0.7;
@@ -98,8 +97,8 @@ export function createMossBoard(canvas) {
     for (const k of knots) {
       k.on += ((k === best ? 1 : 0) - k.on) * (1 - Math.exp(-dt * (k === best ? 14 : 6)));
       if (k.on < 0.01) continue;
-      g.strokeStyle = ink(0.9); g.fillStyle = ink(k.on); // the light runs out of the dot along its lines
-      for (const q of k.to) { g.beginPath(); g.moveTo(k.x, k.y); g.lineTo(k.x + (q[0] - k.x) * k.on, k.y + (q[1] - k.y) * k.on); g.stroke(); }
+      g.strokeStyle = ink(0.9 * k.on); g.fillStyle = ink(k.on);
+      for (const q of k.to) { g.beginPath(); g.moveTo(k.x, k.y); g.lineTo(q[0], q[1]); g.stroke(); }
       dot(g, k.x, k.y, 1.1 + 1.5 * k.on);
     }
   }
@@ -123,10 +122,7 @@ export function createMossBoard(canvas) {
       const late = 0.45 * (1 - d[0] / (grid.cols * N)) + 0.12 * ((d[0] * 7 + d[1] * 13) % 5) / 5, u = 1 - Math.min(1, Math.max(0, (risen - late) / 0.43));
       return [x, earth + (y - earth) * (1 - u * u * u)];
     };
-    // paper first: it keeps the dots apart from a project image behind them
-    ctx.fillStyle = paper(0.94);
-    for (const d of lit.values()) { const [x, y] = at(d); dot(ctx, x, y, p * 1.15); }
-    for (const d of lit.values()) { const [x, y] = at(d); ctx.fillStyle = ink(d[3] * alpha); dot(ctx, x, y, Math.max(0.7, p * 0.42 * d[2])); }
+    for (const d of lit.values()) { if (!d[2]) continue; const [x, y] = at(d); ctx.fillStyle = ink(d[3] * alpha); dot(ctx, x, y, Math.max(0.6, p * 0.44 * d[2])); }
     lit.clear();
   }
 
